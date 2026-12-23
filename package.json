@@ -1,6 +1,6 @@
 {
   "name": "whale-local-transcriber",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Local three-mode transcription for Windows",
   "author": "Whale Local",
@@ -20,18 +20,23 @@
     "appId": "com.whalelocal.transcriber",
     "productName": "Whale Local",
     "asar": true,
-    "publish": [{
-      "provider": "github",
-      "owner": "motionsamm-lgtm",
-      "repo": "whale-local-transcriber",
-      "releaseType": "release"
-    }],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "motionsamm-lgtm",
+        "repo": "whale-local-transcriber",
+        "releaseType": "release"
+      }
+    ],
     "files": [
       "main.js",
       "preload.js",
       "index.html",
       "renderer.js",
       "styles.css",
+      "assets/fonts/*",
+      "ui/*.js",
+      "themes.css",
       "package.json",
       "assets/app-icon.ico",
       "assets/app-icon.ico.base64",
@@ -42,13 +47,28 @@
       {
         "from": "engine/dist/whale-engine",
         "to": "engine",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "engine/dist/engine-src",
+        "to": "engine-src"
       }
     ],
-    "directories": {"output": "release"},
+    "directories": {
+      "output": "release"
+    },
     "win": {
       "icon": "assets/app-icon.ico",
-      "target": [{"target": "nsis", "arch": ["x64"]}],
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "artifactName": "Whale-Local-Setup-${version}-x64.${ext}"
     },
     "nsis": {

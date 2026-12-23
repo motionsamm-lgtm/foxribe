@@ -1,6 +1,6 @@
 # Whale Local
 
-A Windows desktop prototype for local audio/video transcription with three modes. It uses `faster-whisper` and downloads the selected model the first time it runs. Files are not uploaded by the app.
+A Windows desktop prototype for local audio/video transcription with three modes. It uses `faster-whisper` and `Qwen3-ASR`, and downloads the models once. Files are not uploaded by the app.
 
 ## Setup
 
@@ -15,29 +15,39 @@ The GitHub Actions workflow at `.github/workflows/windows-installer.yml` builds 
 
 The source code is in the root of the `motionsamm-lgtm/whale-local-transcriber` repository. Every push to `main` builds a new installer, increments the patch version, and publishes the installer plus updater metadata as the latest GitHub Release. You can also run **Actions → Build Whale Local for Windows → Run workflow** manually. The workflow smoke-checks the frozen Python engine before packaging.
 
-Packaged installs check for releases 12 seconds after launch and then every four hours, download updates automatically, and restart to install one when it is ready. If a batch is running, installation waits for every recording in that batch. Running the project from source with `npm start` does not use the updater. Because this prototype is not Authenticode-signed, Windows may show a SmartScreen warning on installation and updates do not carry a publisher signature. The engine keeps the same large-v3 Whale model and decoding settings. The first install and first model download both need an internet connection; transcription itself stays on the PC.
+Packaged installs check for releases 12 seconds after launch and then every four hours, download updates automatically, and restart to install one when it is ready. If a batch is running, installation waits for every recording in that batch. Running the project from source with `npm start` does not use the updater. Because this prototype is not Authenticode-signed, Windows may show a SmartScreen warning on installation and updates do not carry a publisher signature.  The first install and first model download both need an internet connection; transcription itself stays on the PC.
 
 Electron's runtime is installed separately under your Windows user folder, so the app does not need to replace or delete Electron files inside the downloaded project. If the runtime is missing or broken, run `repair_all.bat` to install a fresh copy and launch the app. It does not remove the Python environment or transcripts.
 
-Chromium's session and disk cache are stored under `%LOCALAPPDATA%\WhaleLocal\SessionData`. The app enforces one running instance to prevent Windows cache-file collisions. Electron's lightweight UI uses software rendering; Whisper's Python process can still use CUDA for transcription.
+Chromium's session and disk cache are stored under `%LOCALAPPDATA%\WhaleLocal\SessionData`. The app enforces one running instance to prevent Windows cache-file collisions. The interface uses the graphics card for smooth motion; set `WHALE_SOFTWARE_UI=1` if a driver misbehaves.
+
+## Whale v2 (this branch)
+
+Runs from source: `setup_v2.bat` once, then `Open Whale v2.bat`. It keeps its data in `%APPDATA%\whale-local-v2`, lists the installed app's transcripts read-only, and never writes to them. The installer workflow has **not** been updated for the second model yet, so do not merge this branch into `main` before that is done.
 
 ## Workspace
 
-- **Queue**: add or drop multiple recordings, then choose **Options** to set the mode, language, and speaker detection for the next batch. Files are processed one at a time. Each has its own progress, result, or error.
-- **Transcripts**: find completed recordings, toggle timestamps, copy text, and review or edit speaker labels. Results and labels are saved locally. Existing TXT and SRT outputs are imported from the app's transcript storage.
-- **Export**: TXT is selected by default. Its timestamps are optional. SRT always includes timing. If both formats are selected, Whale Local saves them together in a new folder in the chosen location.
-- **Settings**: choose Dark, Light, or Follow Windows.
+- **New transcription**: drop recordings, pick a mode, language, names list and speaker labels. The queue shows each step of the work and can be cancelled.
+- **Transcript**: click a word to hear it, double-click a line to edit it. Edits save themselves; the original is always kept and can be restored. Click a speaker name to rename it.
+- **Possible missing words** show as a small **+**. Click it to hear the spot and add the word in one click.
+- **Doubtful words** are underlined. `N` jumps to the next one, `A` takes the other model's version, `K` keeps yours, `R` plays it.
+- Other keys: `Space` play or pause, `[` and `]` speed, arrows skip 3 seconds, `E` edit the current line, `Ctrl+F` search and replace, `Ctrl+Z` / `Ctrl+Y` undo and redo.
+- **Export**: TXT, SRT (characters per line, words and lines per caption) and JSON with a time for every word, all with your edits.
+- **Settings**: six themes or Follow Windows, text size, updates.
 
-Speaker detection is optional. It downloads and caches the Sherpa-ONNX speaker models on first use. If automatic detection splits one voice into multiple labels, set the expected speaker count and run the recording again, or edit the labels in the transcript.
+Speaker detection is optional. It downloads and caches the Sherpa-ONNX speaker models on first use.
 
 ## Modes
 
-- Cheetah: `large-v3-turbo`, beam 1.
-- Dolphin: `large-v3`, beam 3.
-- Whale: `large-v3`, beam 5, default.
+- Cheetah: `large-v3-turbo`, one pass.
+- Dolphin: `large-v3`, one pass.
+- Names list: in every mode a listed name can only replace a word that sounds like it.
+- Whale: `large-v3` and `Qwen3-ASR-1.7B` listen separately. Where they differ, both models score both versions against the audio and the better supported one is used; the word is marked for checking. A forced aligner then times every word. Needs an NVIDIA GPU; otherwise, and for languages Qwen does not support (such as Urdu), Whale uses Whisper alone.
 
-Whale is deliberately configured as the most careful local option. This is a first prototype, not yet validated against TurboScribe Whale. Accuracy needs to be measured on the user's own recordings and transcripts before claiming parity.
+How repeats are handled: the recording is cut only at real silences and every piece is transcribed once, so a word cannot be heard twice at a boundary. A repeated word or line is removed only when the audio holds a single sound for both copies, never from the text alone. Nothing stops a transcript early.
 
-Whale also uses Whisper's long-form repetition-loop mitigation, fallback decoding temperatures for unstable segments, and a safety check that stops after a decoder repeats the same segment three times in a row. If that safety check triggers, the transcript is marked as incomplete and the app tells you where it stopped instead of silently filling the rest with repeated text.
+GPU models run one at a time in their own processes, so 8 GB of VRAM is enough. If the GPU cannot be used the engine continues on the CPU.
 
-GPU mode uses CUDA FP16 when the CUDA 12/cuDNN 9 runtime is available. If those libraries are missing or the GPU cannot initialize, it retries on CPU INT8 instead of failing. To install the optional NVIDIA runtime for RTX acceleration, double-click `enable_gpu.bat` (large one-time download). The local engine writes TXT and SRT files under the app's user-data folder.
+## Benchmark
+
+`bench/bench.py` runs clips one by one through any engine, `bench/batch.py` runs the whole set with the models loaded once, and `bench/errors.py` shows each difference in context. Test clips live in the git-ignored `testdata/` folder; results without text are in `bench-results/`.

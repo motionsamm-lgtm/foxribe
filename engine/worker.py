@@ -1,0 +1,106 @@
+"""One model family per process. The orchestrator hands the graphics card from one to the other,
+so only one model is ever in VRAM.
+
+Reads one JSON command per line on stdin; prints progress lines and one {"reply": ...} line per command."""
+import json, sys
+from pathlib import Path
+import numpy as np
+import decide
+from audio import cut
+
+
+def emit(**data):
+    print(json.dumps(data, ensure_ascii=False), flush=True)
+
+
+class WhisperWorker:
+    def __init__(self, job, audio):
+        self.job, self.audio, self.engine = job, audio, None
+
+    def clips(self):
+        return [cut(self.audio, c['start'], c['end']) for c in self.job['chunks']]
+
+    def listen(self, _):
+        from gpu import expose_nvidia_runtime
+        expose_nvidia_runtime()
+        from whisper_asr import Whisper
+        job = self.job
+        chunks, clips = job['chunks'], self.clips()
+        tries = [('cpu', 'int8')] if job.get('device') == 'cpu' else [('cuda', 'float16'), ('cuda', 'int8_float16'), ('cpu', 'int8')]
+        for n, (device, precision) in enumerate(tries):
+            try:
+                if device == 'cpu' and job.get('device') != 'cpu':
+                    emit(stage='loading', message='Graphics card unavailable; continuing on the processor. This takes longer')
+                self.engine = Whisper(job['model'], device, precision, job.get('beam', 5), job.get('stamps', False))
+                language = job['language']
+                if language == 'auto':
+                    step = max(1, len(chunks) // 8)
+                    language = self.engine.detect_language(clips[::step][:9])
+                out = []
+                for c, clip in zip(chunks, clips):
+                    r = self.engine.transcribe(clip, language)
+                    if job.get('names'):
+                        hinted = self.engine.transcribe(clip, language, job['names'])
+                        r['words'] = decide.take_names(r['words'], hinted['words'], job['names'])
+                    for w in r['words']:
+                        w['start'] += c['start']; w['end'] = min(w['end'] + c['start'], c['end'])
+                    out.append(r)
+                    emit(stage='progress', seconds=c['end'], duration=job['duration'])
+                self.language = language
+                return dict(language=language, chunks=out, device=device, precision=precision)
+            except Exception as error:
+                self.engine = None
+                if n == len(tries) - 1:
+                    raise
+                print(f'{device}/{precision} failed: {error}', file=sys.stderr)
+
+    def long_listen(self, command):
+        from gpu import expose_nvidia_runtime
+        expose_nvidia_runtime()
+        from whisper_asr import Whisper
+        job = self.job
+        tries = [('cpu', 'int8')] if job.get('device') == 'cpu' else [('cuda', 'float16'), ('cuda', 'int8_float16'), ('cpu', 'int8')]
+        for n, (device, precision) in enumerate(tries):
+            try:
+                if device == 'cpu' and job.get('device') != 'cpu':
+                    emit(stage='loading', message='Graphics card unavailable; continuing on the processor. This takes longer')
+                self.engine = Whisper(job['model'], device, precision)
+                self.language, lines = self.engine.long_listen(self.audio, job['language'], lambda t: emit(stage='progress', seconds=t, duration=job['duration']))
+                words = decide.check_line_ends(lines, self.audio) if command.get('fix', True) else [w for l in lines for w in l]
+                return dict(language=self.language, words=words, device=device, precision=precision)
+            except Exception as error:
+                self.engine = None
+                if n == len(tries) - 1:
+                    raise
+                print(f'{device}/{precision} failed: {error}', file=sys.stderr)
+
+    def park(self, _):
+        self.engine.model.model.unload_model(to_cpu=True); return True
+
+    def score(self, command):
+        self.engine.model.model.load_model()
+        out = [self.engine.score(clip, self.language, texts) if len(texts) > 1 else [0.0]
+               for clip, texts in zip(self.clips(), command['texts'])]
+        self.engine.model.model.unload_model()
+        return out
+
+
+class QwenWorker:
+    def __init__(self, job, audio):
+        from qwen_asr_local import Qwen
+        import transformers.models.qwen3_asr.modeling_qwen3_asr   # slow import, done while the first model listens
+        self.engine = Qwen(job, audio, emit)
+
+    def __getattr__(self, name):
+        return getattr(self.engine, name)
+
+
+def main(folder, stage):
+    folder = Path(folder)
+    job = json.loads((folder / f'{stage}.job.json').read_text(encoding='utf-8'))
+    audio = np.load(folder / 'audio.npy')
+    worker = {'whisper': WhisperWorker, 'qwen': QwenWorker}[stage](job, audio)
+    for line in sys.stdin:
+        command = json.loads(line)
+        emit(reply=getattr(worker, command['do'])(command))
+    return 0

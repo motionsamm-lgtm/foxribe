@@ -1,149 +1,181 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="midnight">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'">
+  <!-- Nothing leaves this PC: only the app's own files and local playback audio may load. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self' file: blob:">
   <title>Whale Local</title>
+  <link rel="stylesheet" href="themes.css">
   <link rel="stylesheet" href="styles.css">
+  <script src="ui/model.js" defer></script>
+  <script src="ui/player.js" defer></script>
+  <script src="ui/reader.js" defer></script>
   <script src="renderer.js" defer></script>
 </head>
 <body>
-  <header class="titlebar">
-    <img src="assets/app-icon.svg" alt="" width="25" height="25">
-    <strong>Whale Local</strong>
-  </header>
+  <header class="titlebar"><img src="assets/app-icon.svg" alt="" width="20" height="20"><strong>Whale Local</strong></header>
   <div class="shell">
     <aside class="sidebar">
-      <nav aria-label="Workspace">
-        <button id="navQueue" aria-current="page"><span aria-hidden="true">≡</span> Queue</button>
-        <button id="navResults"><span aria-hidden="true">▤</span> Transcripts <small id="resultCount" hidden></small></button>
-        <button id="openSettings"><span aria-hidden="true">⚙︎</span> Settings</button>
-      </nav>
-      <div class="local"><i></i> Runs on this PC</div>
+      <button id="newJob" class="new-button" aria-current="page"><svg><use href="#i-plus"/></svg>New transcription<span id="queueBadge" class="badge" hidden></span></button>
+      <label class="library-search"><svg><use href="#i-search"/></svg><input id="librarySearch" type="search" placeholder="Search transcripts" aria-label="Search transcripts"></label>
+      <nav id="library" class="library" aria-label="Transcripts"></nav>
+      <footer class="sidebar-foot">
+        <button id="openNames"><svg><use href="#i-tag"/></svg>Names lists</button>
+        <button id="openSettings"><svg><use href="#i-dial"/></svg>Settings</button>
+      </footer>
     </aside>
+
     <main>
-      <section id="queuePage" class="page" aria-labelledby="queueTitle">
-        <div class="page-head">
-          <div><h1 id="queueTitle" tabindex="-1">Queue</h1><p id="queueSummary">Add recordings to get started.</p></div>
-          <button class="primary" id="browse">Add files</button>
-        </div>
-        <section class="dropzone" id="dropzone" aria-label="File drop area">
-          <div class="drop-icon" aria-hidden="true">↓</div>
-          <div><h2>Drop recordings here</h2><p>Audio and video, including MP3, WAV, MP4 and MOV</p></div>
-        </section>
-        <ul id="queue" class="file-list" aria-label="Queued recordings" hidden></ul>
-        <div class="queue-actions">
-          <button id="openOptions">Options <span id="modeSummary">· Whale</span></button>
-          <button class="primary" id="start" disabled>Transcribe</button>
+      <section id="home" class="home" aria-labelledby="homeTitle">
+        <div class="home-inner">
+          <h1 id="homeTitle" tabindex="-1">New transcription</h1>
+          <section id="setup" class="setup" aria-label="Downloads" hidden>
+            <div class="setup-head"><b id="setupTitle"></b><span class="grow"></span><button id="setupAction" class="small"></button></div>
+            <progress id="setupBar" max="1" value="0" aria-labelledby="setupTitle"></progress>
+            <p id="setupText" class="hint" role="status"></p>
+          </section>
+          <button id="dropzone" class="dropzone">
+            <canvas id="dropWave" aria-hidden="true"></canvas>
+            <span class="drop-text"><b>Drop audio or video here</b><span>Or click to choose files. Everything stays on this PC.</span></span>
+          </button>
+          <div class="choices">
+            <fieldset class="modes two" id="people"><legend>Who is talking</legend>
+              <label><input type="radio" name="people" value="one" checked><span><b>One voice</b><small>Someone talking to camera, ads, voiceovers</small></span></label>
+              <label><input type="radio" name="people" value="several"><span><b>Several people</b><small>Podcasts, interviews, group calls</small></span></label>
+            </fieldset>
+            <fieldset class="modes" id="modes"><legend>Accuracy</legend>
+              <label><input type="radio" name="mode" value="whale" checked><span><b>Whale</b><small>Two models check each other</small></span></label>
+              <label><input type="radio" name="mode" value="dolphin"><span><b>Dolphin</b><small>One careful model</small></span></label>
+              <label><input type="radio" name="mode" value="cheetah"><span><b>Cheetah</b><small>Quick draft</small></span></label>
+            </fieldset>
+            <div class="fields">
+              <label>Language<select id="language">
+                <option value="auto">Detect automatically</option><option value="en">English</option><option value="ur">Urdu</option>
+                <option value="hi">Hindi</option><option value="ar">Arabic</option><option value="es">Spanish</option><option value="fr">French</option>
+                <option value="de">German</option><option value="ru">Russian</option><option value="zh">Chinese</option><option value="ja">Japanese</option></select></label>
+              <label>Names list<select id="namesList"></select></label>
+              <label>Speakers<select id="speakerCount"><option value="0">Don't label</option><option value="-1">Label automatically</option>
+                <option value="2">2 people</option><option value="3">3 people</option><option value="4">4 people</option><option value="5">5 people</option>
+                <option value="6">6 people</option><option value="7">7 people</option><option value="8">8 people</option></select></label>
+            </div>
+            <p id="modeNote" class="hint"></p>
+          </div>
+          <div class="queue-block" id="queueBlock" hidden>
+            <div class="queue-head"><h2>Queue</h2><button id="clearDone" class="text-button">Clear finished</button></div>
+            <ul id="queue" class="queue"></ul>
+          </div>
         </div>
       </section>
-      <section id="resultsPage" class="page" aria-labelledby="resultsTitle" hidden>
-        <div class="page-head" id="resultsHeading">
-          <div><h1 id="resultsTitle" tabindex="-1">Transcripts</h1><p id="resultsSummary">Completed recordings appear here.</p></div>
-        </div>
-        <ul id="results" class="file-list" aria-label="Available transcripts" hidden></ul>
-        <button id="backToResults" hidden>← All transcripts</button>
-        <article id="reader" class="reader" hidden>
-          <header class="reader-head">
-            <div class="reader-name"><h2 id="readerTitle" tabindex="-1"></h2><p id="readerMeta"></p></div>
-            <button id="copy">Copy</button>
-            <button id="openSpeakers">Speakers</button>
+
+      <section id="readerView" class="reader" aria-labelledby="readerTitle" hidden>
+        <header class="reader-head">
+          <div class="reader-name"><h1 id="readerTitle" tabindex="-1"></h1><p id="readerMeta"></p></div>
+          <div class="tools">
+            <div class="check-nav" id="checkNav" hidden>
+              <button id="prevDoubt" title="Previous spot to check (Shift+N)" aria-label="Previous spot to check"><svg><use href="#i-up"/></svg></button>
+              <button id="nextDoubt" class="check-count" title="Next spot to check (N)"></button>
+            </div>
+            <button id="undo" class="icon" title="Undo (Ctrl+Z)" aria-label="Undo"><svg><use href="#i-undo"/></svg></button>
+            <button id="redo" class="icon" title="Redo (Ctrl+Y)" aria-label="Redo"><svg><use href="#i-redo"/></svg></button>
+            <button id="openFind" class="icon" title="Search and replace (Ctrl+F)" aria-label="Search and replace"><svg><use href="#i-search"/></svg></button>
+            <button id="more" class="icon" title="More" aria-label="More actions" aria-haspopup="true"><svg><use href="#i-more"/></svg></button>
             <button id="openExport" class="primary">Export</button>
-          </header>
-          <div class="reader-options"><label><input type="checkbox" id="showTimes" checked> Show timestamps</label></div>
-          <p id="readerWarning" class="warning" hidden></p>
-          <ol id="transcript" class="transcript" aria-label="Transcript segments"></ol>
-        </article>
+          </div>
+        </header>
+        <form id="findBar" class="find-bar" hidden>
+          <input id="findText" type="text" placeholder="Find" aria-label="Find"><span id="findCount" class="find-count" role="status"></span>
+          <button type="button" id="findPrev" class="icon" aria-label="Previous match"><svg><use href="#i-up"/></svg></button>
+          <button type="submit" id="findNext" class="icon" aria-label="Next match"><svg><use href="#i-down"/></svg></button>
+          <input id="replaceText" type="text" placeholder="Replace with" aria-label="Replace with">
+          <button type="button" id="replaceOne">Replace</button><button type="button" id="replaceAll">Replace all</button>
+          <label class="tick"><input type="checkbox" id="findCase">Match case</label><label class="tick"><input type="checkbox" id="findWhole">Whole words</label>
+          <button type="button" id="closeFind" class="icon" aria-label="Close search"><svg><use href="#i-close"/></svg></button>
+        </form>
+        <p id="readerWarning" class="notice" hidden></p>
+        <div id="scroller" class="scroller" tabindex="-1"><ol id="transcript" class="transcript" aria-label="Transcript"></ol></div>
+        <footer class="player" id="player">
+          <button id="play" class="play" aria-label="Play"><svg><use href="#i-play"/></svg></button>
+          <span id="now" class="time">0:00</span>
+          <div class="wave" id="wave" role="slider" tabindex="0" aria-label="Position in the recording" aria-valuemin="0"><canvas id="waveCanvas"></canvas></div>
+          <span id="total" class="time">0:00</span>
+          <button id="speed" class="speed" title="Playback speed ( [ and ] )">1×</button>
+          <div id="noPlayer" class="no-player" hidden><span id="noPlayerText">This transcript has no playback audio yet.</span><button id="linkRecording">Find the recording</button></div>
+        </footer>
+        <audio id="audio" preload="auto"></audio>
       </section>
-      <p id="updateNotice" class="update-notice" role="status" hidden></p>
     </main>
   </div>
-  <div id="announcement" class="sr-only" role="status"></div>
 
-  <dialog id="optionsDialog" aria-labelledby="optionsTitle">
-    <form method="dialog">
-      <header><h2 id="optionsTitle">Transcription options</h2><button class="quiet" value="close" aria-label="Close options">×</button></header>
-      <div class="dialog-body">
-        <label for="mode">Transcription mode</label>
-        <select id="mode">
-          <option value="whale">Whale · Most accurate</option>
-          <option value="dolphin">Dolphin · Balanced</option>
-          <option value="cheetah">Cheetah · Quick draft</option>
-        </select>
-        <label for="language">Audio language</label>
-        <select id="language">
-          <option value="auto">Auto detect</option><option value="en">English</option>
-          <option value="ur">Urdu</option><option value="hi">Hindi</option>
-          <option value="ar">Arabic</option><option value="es">Spanish</option>
-          <option value="fr">French</option><option value="de">German</option>
-          <option value="ru">Russian</option><option value="zh">Chinese</option><option value="ja">Japanese</option>
-        </select>
-        <label class="check"><input type="checkbox" id="detectSpeakers"> Auto-detect speakers</label>
-        <div id="speakerCountField" hidden>
-          <label for="speakerCount">Expected speakers</label>
-          <select id="speakerCount"><option value="-1">Auto</option>
-            <option value="2">2 speakers</option><option value="3">3 speakers</option>
-            <option value="4">4 speakers</option><option value="5">5 speakers</option>
-            <option value="6">6 speakers</option><option value="7">7 speakers</option>
-            <option value="8">8 speakers</option><option value="9">9 speakers</option>
-            <option value="10">10 speakers</option>
-          </select>
-        </div>
-        <p>First use downloads speaker models. Recordings are processed locally.</p>
-      </div>
-      <footer><button class="primary">Done</button></footer>
-    </form>
-  </dialog>
+  <div id="popover" class="popover" popover="manual"></div>
+  <div id="toast" class="toast" role="status"></div>
 
   <dialog id="settingsDialog" aria-labelledby="settingsTitle">
     <form method="dialog">
-      <header><h2 id="settingsTitle">Settings</h2><button class="quiet" value="close" aria-label="Close settings">×</button></header>
+      <header><h2 id="settingsTitle" tabindex="-1" autofocus>Settings</h2><button class="icon" aria-label="Close"><svg><use href="#i-close"/></svg></button></header>
       <div class="dialog-body">
-        <label for="theme">Appearance</label>
-        <select id="theme"><option value="dark">Dark</option><option value="light">Light</option><option value="system">Follow Windows</option></select>
-        <div class="update-row">
-          <div>
-            <strong>Whale Local updates</strong>
-            <p id="updateStatus" role="status">Updates are checked automatically when Whale Local starts.</p>
-          </div>
-          <button id="checkUpdates" type="button">Check for updates</button>
+        <h3>Theme</h3>
+        <div id="themes" class="themes" role="radiogroup" aria-label="Theme"></div>
+        <h3>Reading</h3>
+        <label class="row">Text size<input id="textSize" type="range" min="14" max="24" step="1"></label>
+        <label class="row">Follow the voice while playing<input id="followVoice" type="checkbox" class="switch"></label>
+        <h3>Updates</h3>
+        <div class="row"><span id="updateStatus" role="status">Checked automatically when Whale Local starts.</span><button id="checkUpdates" type="button">Check now</button></div>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="namesDialog" aria-labelledby="namesTitle">
+    <form id="namesForm">
+      <header><h2 id="namesTitle">Names lists</h2><button type="button" class="icon" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></header>
+      <div class="dialog-body names-body">
+        <div class="names-side"><ul id="nameLists"></ul><button type="button" id="addList" class="text-button">Add a list</button></div>
+        <div class="names-edit" id="namesEdit">
+          <label>List name<input id="listName" type="text" maxlength="80" placeholder="Client or project"></label>
+          <label>Names and terms, one per line<textarea id="listTerms" rows="9" spellcheck="false"></textarea></label>
+          <p class="hint">Used as spelling hints. A name can only replace a word that sounds like it.</p>
         </div>
       </div>
-      <footer><button class="primary">Done</button></footer>
+      <footer><button type="button" id="removeList" class="text-button danger">Remove list</button><span class="grow"></span><button type="button" data-close>Cancel</button><button class="primary">Save lists</button></footer>
     </form>
   </dialog>
 
   <dialog id="exportDialog" aria-labelledby="exportTitle">
     <form id="exportForm">
-      <header><h2 id="exportTitle">Export transcript</h2><button class="quiet" type="button" data-close="exportDialog" aria-label="Close export">×</button></header>
-      <div class="dialog-body">
-        <label class="check"><input type="checkbox" id="includeTxt" checked> Include transcript (.txt)</label>
-        <label class="check"><input type="checkbox" id="exportTimes" checked> Include timestamps in transcript</label>
-        <label class="check"><input type="checkbox" id="includeSrt"> Include subtitles (.srt)</label>
-        <p>Subtitle files always include cue timings.</p>
-        <p id="exportError" class="warning" role="alert" hidden></p>
+      <header><h2 id="exportTitle" tabindex="-1" autofocus>Export</h2><button type="button" class="icon" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></header>
+      <div class="dialog-body export-body">
+        <div class="export-options">
+          <label class="format"><input type="checkbox" id="asTxt" checked><span><b>Text</b><small>.txt</small></span></label>
+          <label class="format"><input type="checkbox" id="asSrt"><span><b>Captions</b><small>.srt</small></span></label>
+          <label class="format"><input type="checkbox" id="asJson"><span><b>Word timings</b><small>.json</small></span></label>
+          <label class="tick"><input type="checkbox" id="withTimes">Times in the text file</label>
+          <label class="tick"><input type="checkbox" id="withSpeakers" checked>Speaker names</label>
+          <div class="caption-settings" id="captionSettings">
+            <label>Characters per line<input id="maxChars" type="number" min="8" max="120"></label>
+            <label>Words per caption<input id="maxWords" type="number" min="0" max="40" placeholder="No limit"></label>
+            <label>Lines per caption<select id="maxLines"><option>1</option><option>2</option><option>3</option></select></label>
+          </div>
+        </div>
+        <div class="export-preview"><h3 id="previewTitle">Preview</h3><pre id="exportPreview"></pre></div>
       </div>
-      <footer><button type="button" data-close="exportDialog">Cancel</button><button class="primary" id="saveExport">Save</button></footer>
+      <p id="exportError" class="notice" role="alert" hidden></p>
+      <footer><span class="hint">Your edits are included.</span><span class="grow"></span><button type="button" data-close>Cancel</button><button class="primary" id="saveExport">Save files</button></footer>
     </form>
   </dialog>
 
-  <dialog id="speakersDialog" aria-labelledby="speakersTitle">
-    <form id="speakerForm">
-      <header><h2 id="speakersTitle">Speaker labels</h2><button class="quiet" type="button" data-close="speakersDialog" aria-label="Close speaker labels">×</button></header>
-      <div class="dialog-body">
-        <p>Rename a speaker across this transcript or label an individual segment.</p>
-        <div id="speakerFields"></div>
-        <label for="speakerLine">Segment</label>
-        <select id="speakerLine"></select>
-        <label for="lineSpeaker">Speaker for this segment</label>
-        <select id="lineSpeaker"></select>
-        <label id="newSpeakerLabel" for="newSpeaker" hidden>New speaker name</label>
-        <input id="newSpeaker" type="text" maxlength="80" hidden>
-        <p id="speakerError" class="warning" role="alert" hidden></p>
-      </div>
-      <footer><button type="button" data-close="speakersDialog">Cancel</button><button class="primary">Apply</button></footer>
-    </form>
-  </dialog>
+  <svg hidden xmlns="http://www.w3.org/2000/svg">
+    <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></symbol>
+    <symbol id="i-search" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5"/><path d="m13 13 3.5 3.5"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 20 20"><path d="M4 5h12M4 10h12M4 15h7"/></symbol>
+    <symbol id="i-dial" viewBox="0 0 20 20"><path d="M3 6h7M14 6h3M3 14h3M10 14h7"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="14" r="2"/></symbol>
+    <symbol id="i-up" viewBox="0 0 20 20"><path d="m5 12 5-5 5 5"/></symbol>
+    <symbol id="i-down" viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 20 20"><path d="M7 4 3.5 7.5 7 11M4 7.5h7.5a4.25 4.25 0 0 1 0 8.500H8"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 20 20"><path d="m13 4 3.500 3.500L13 11M16 7.500H8.500a4.250 4.250 0 0 0 0 8.500H12"/></symbol>
+    <symbol id="i-more" viewBox="0 0 20 20"><path d="M4.500 10h.01M10 10h.01M15.500 10h.01" stroke-width="2.600"/></symbol>
+    <symbol id="i-close" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15"/></symbol>
+    <symbol id="i-play" viewBox="0 0 20 20"><path d="M6.500 4.200v11.600L16 10z" fill="currentColor"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 20 20"><path d="M7 4.500v11M13 4.500v11" stroke-width="2.800"/></symbol>
+  </svg>
 </body>
 </html>

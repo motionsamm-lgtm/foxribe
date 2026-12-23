@@ -1,563 +1,367 @@
 'use strict';
-
 const api = window.transcriber;
 const $ = id => document.getElementById(id);
-const files = [];
-const transcripts = new Map();
-let requestNumber = 0;
-let savingLabels = false;
-let nextId = 1;
-let running = false;
-let browsing = false;
-let selected = null;
-const queueRows = new Map();
-let exporting = false;
+const element = (tag, text, className) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (className) n.className = className; return n; };
+const icon = name => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', '#i-' + name); s.append(u); return s; };
+const store = { get: (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }, set: (key, value) => localStorage.setItem(key, JSON.stringify(value)) };
+const plain = error => String(error?.message || error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
+const stem = name => name.replace(/\.[^.]+$/, '');
 
-function element(tag, text, className) {
-  const node = document.createElement(tag);
-  if (text !== undefined) node.textContent = text;
-  if (className) node.className = className;
-  return node;
+let toastTimer;
+function toast(message, action) {
+  const box = $('toast'); box.textContent = message;
+  if (action) { const b = element('button', action.label); b.onclick = () => { box.classList.remove('show'); action.run(); }; box.append(b); }
+  box.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => box.classList.remove('show'), action ? 7000 : 3200);
 }
 
-function button(text, onClick, className) {
-  const node = element('button', text, className);
-  node.type = 'button';
-  node.addEventListener('click', onClick);
-  return node;
-}
-
-function announce(message) {
-  $('announcement').textContent = message;
-}
-
-function setPage(page) {
-  const queue = page === 'queue';
-  $('queuePage').hidden = !queue;
-  $('resultsPage').hidden = queue;
-  for (const id of ['navQueue', 'navResults']) $(id).removeAttribute('aria-current');
-  $(queue ? 'navQueue' : 'navResults').setAttribute('aria-current', 'page');
-}
-
-$('navQueue').onclick = () => { setPage('queue'); $('queueTitle').focus(); };
-function showResultList() {
-  requestNumber++;
-  selected = null;
-  setPage('results');
-  paintResults();
-  paintReader();
-  $('resultsTitle').focus();
-}
-$('navResults').onclick = showResultList;
-$('backToResults').onclick = showResultList;
-for (const [trigger, dialog] of [['openSettings', 'settingsDialog'], ['openOptions', 'optionsDialog']]) {
-  $(trigger).onclick = () => $(dialog).showModal();
-}
-$('mode').onchange = () => {
-  $('modeSummary').textContent = '· ' + $('mode').selectedOptions[0].textContent.split(' · ')[0];
-};
-$('detectSpeakers').onchange = () => { $('speakerCountField').hidden = !$('detectSpeakers').checked; };
-document.querySelectorAll('[data-close]').forEach(control => {
-  control.onclick = () => { if (!exporting && !savingLabels) $(control.dataset.close).close(); };
-});
-
-const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+// ---- Themes ---------------------------------------------------------------------------------------
+const THEMES = window.WHALE_THEMES = [['system', 'Follow Windows'], ['midnight', 'Midnight'], ['paper', 'Paper'], ['deepsea', 'Deep Sea'], ['ember', 'Ember'], ['mono', 'Mono'], ['violet', 'Violet Night']];
+const lightWindows = matchMedia('(prefers-color-scheme: light)');
+let theme = store.get('theme2', { light: 'paper', system: 'system' }[localStorage.getItem('whale-theme')] || 'midnight');      // 0.1 kept its choice under another name
 function applyTheme() {
-  const theme = $('theme').value;
-  const light = theme === 'light' || (theme === 'system' && !systemTheme.matches);
-  document.documentElement.dataset.theme = light ? 'light' : 'dark';
-  api.setWindowTheme(light).catch(console.warn);
+  document.documentElement.dataset.theme = theme === 'system' ? (lightWindows.matches ? 'paper' : 'midnight') : theme;
+  const css = getComputedStyle(document.documentElement);
+  api.setWindowTheme({ background: css.getPropertyValue('--side').trim(), text: css.getPropertyValue('--text').trim() });
+  for (const b of $('themes').children) { b.setAttribute('aria-checked', b.dataset.value === theme); b.tabIndex = b.dataset.value === theme ? 0 : -1; }
+  player.draw(); drawDrop();
 }
-const savedTheme = localStorage.getItem('whale-theme');
-if (['dark', 'light', 'system'].includes(savedTheme)) $('theme').value = savedTheme;
-$('theme').onchange = () => {
-  localStorage.setItem('whale-theme', $('theme').value);
-  applyTheme();
+for (const [value, label] of THEMES) {
+  const b = element('button', undefined, 'theme'); b.type = 'button'; b.dataset.value = value; b.setAttribute('role', 'radio');
+  const swatch = element('span', undefined, 'swatch'); swatch.dataset.theme = value === 'system' ? 'midnight' : value;
+  swatch.append(element('i'), element('i'), element('i')); if (value === 'system') { const half = element('span', undefined, 'swatch half'); half.dataset.theme = 'paper'; half.append(element('i'), element('i'), element('i')); swatch.append(half); }
+  b.append(swatch, element('span', label));
+  b.onclick = () => { theme = value; store.set('theme2', theme); applyTheme(); };
+  $('themes').append(b);
+}
+$('themes').addEventListener('keydown', e => {
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!step) return;
+  e.preventDefault(); const all = [...$('themes').children], next = all[(all.findIndex(b => b.dataset.value === theme) + step + all.length) % all.length]; next.click(); next.focus();
+});
+lightWindows.addEventListener('change', applyTheme);
+
+// ---- Player and reader -----------------------------------------------------------------------------
+const player = new Player({ audio: $('audio'), canvas: $('waveCanvas'), wave: $('wave'),
+  onTime: (t, total) => { $('now').textContent = Model.clock(t); $('total').textContent = Model.clock(total); reader?.setTime(t); },
+  onState: playing => { $('play').querySelector('use').setAttribute('href', playing ? '#i-pause' : '#i-play'); $('play').setAttribute('aria-label', playing ? 'Pause' : 'Play'); } });
+var reader = new Reader({ list: $('transcript'), scroller: $('scroller'), popover: $('popover'), player, onChange: changed, onMessage: toast });
+let opening = 0, current = null, saveTimer = null, saving = Promise.resolve();
+
+const SPEEDS = [.75, 1, 1.25, 1.5, 1.75, 2];
+let speed = store.get('speed', 1);
+function setSpeed(value) { speed = value; player.setSpeed(speed); $('speed').textContent = speed + '×'; store.set('speed', speed); }
+const stepSpeed = by => setSpeed(SPEEDS[Math.min(SPEEDS.length - 1, Math.max(0, SPEEDS.indexOf(speed) + by))]);
+$('speed').onclick = () => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]);
+$('play').onclick = () => player.toggle();
+
+function goHome() { opening++; reader.finishEdit(true); flushSave(); show('home'); }
+function show(view) {
+  if (view === 'home') { player.audio.pause(); reader.closePopover(); current = null; }
+  $('home').hidden = view !== 'home'; $('readerView').hidden = view === 'home';
+  $('newJob').toggleAttribute('aria-current', view === 'home'); if (view === 'home') { $('newJob').setAttribute('aria-current', 'page'); requestAnimationFrame(drawDrop); }
+  markLibrary();
+}
+
+const PEOPLE = { one: 'One voice', several: 'Several people' };
+const LANGUAGE = new Intl.DisplayNames('en', { type: 'language' });
+function describe() {
+  const r = current.result, bits = [r.duration ? Model.clock(r.duration) : '', r.language ? LANGUAGE.of(r.language) : '', r.mode ? r.mode[0].toUpperCase() + r.mode.slice(1) : '', PEOPLE[r.people] || '', current.edited ? 'Edited' : ''];
+  $('readerMeta').textContent = bits.filter(Boolean).join('  ·  ');
+}
+function refreshTools() {
+  const left = reader.doubts().length;
+  $('checkNav').hidden = !left; $('nextDoubt').textContent = left === 1 ? '1 to check' : `${left} to check`;
+  $('undo').disabled = !reader.past.length; $('redo').disabled = !reader.future.length;
+}
+
+async function openTranscript(id) {
+  if (current?.id === id) return;
+  const ticket = ++opening;
+  reader.finishEdit(true); await flushSave();
+  let result;
+  try { result = await api.readTranscript(id); } catch (error) { return toast('This transcript could not be opened. ' + plain(error)); }
+  if (ticket !== opening) return;      // something else was opened meanwhile
+  const item = library.find(x => x.id === id);
+  current = { id, name: item?.name || 'Transcript', result, edited: Boolean(result.edits) };
+  const lines = result.edits ? result.edits.lines.map(line => ({ ...line, id: Model.newId() })) : Model.fromResult(result);
+  $('readerTitle').textContent = stem(current.name); $('readerTitle').title = current.name;
+  $('readerWarning').textContent = result.warning || ''; $('readerWarning').hidden = !result.warning;
+  closeFind(); show('reader'); reader.open(lines); setPlayer(result.player); describe(); refreshTools(); $('readerTitle').focus({ preventScroll: true });
+}
+function setPlayer(source) {
+  player.load(source, current.result.duration); player.setSpeed(speed);
+  $('player').classList.toggle('empty', !source); $('noPlayer').hidden = Boolean(source); $('linkRecording').disabled = false;
+  $('noPlayerText').textContent = 'This transcript has no playback audio yet.';
+}
+$('linkRecording').onclick = async () => {
+  const id = current.id; $('linkRecording').disabled = true; $('noPlayerText').textContent = 'Preparing playback…';
+  try { const source = await api.linkRecording(id); if (current?.id === id) setPlayer(source); }
+  catch (error) { if (current?.id === id) { setPlayer(null); toast('That file could not be used. ' + plain(error)); } }
 };
-systemTheme.addEventListener('change', applyTheme);
-applyTheme();
 
-function addFiles(items) {
-  let added = 0;
-  let skipped = 0;
-  for (const item of items) {
-    if (!item.path || !/\.(mp3|wav|m4a|aac|flac|ogg|opus|mp4|mov|mkv|webm|avi)$/i.test(item.name)) {
-      skipped++;
-      continue;
-    }
-    if (files.some(file => file.path.toLowerCase() === item.path.toLowerCase())) {
-      skipped++;
-      continue;
-    }
-    files.push({ ...item, id: nextId++, state: 'Waiting', detail: '', progress: null });
-    added++;
-  }
-  paintQueue();
-  $('queueSummary').textContent = added + ' added' + (skipped ? ' · ' + skipped + ' unsupported or already in the queue' : '');
+// ---- Autosave ----
+function changed() {
+  refreshTools(); if (!current) return;
+  current.dirty = true; current.edited = true; describe(); clearTimeout(saveTimer); saveTimer = setTimeout(flushSave, 500);
 }
+function flushSave() {
+  clearTimeout(saveTimer); const doc = current;
+  if (!doc?.dirty) return saving;
+  doc.dirty = false; const lines = reader.lines.map(({ id, ...line }) => line);
+  return saving = saving.then(() => api.saveEdits({ id: doc.id, lines })).then(() => { const item = library.find(x => x.id === doc.id); if (item && !item.edited) { item.edited = true; drawLibrary(); } })
+    .catch(error => { doc.dirty = true; toast('Your edits could not be saved. ' + plain(error), { label: 'Try again', run: flushSave }); });
+}
+addEventListener('beforeunload', flushSave); addEventListener('blur', flushSave);
 
-$('browse').onclick = async () => {
-  if (browsing || running) return;
-  browsing = true;
-  updateControls();
-  try {
-    const items = await api.pickAudio();
-    if (items.length) addFiles(items);
-  } catch (error) {
-    $('queueSummary').textContent = 'Could not open the file picker. ' + error.message;
-  } finally {
-    browsing = false;
-    updateControls();
+// ---- Library ---------------------------------------------------------------------------------------
+let library = [];
+async function loadLibrary() { try { library = await api.listTranscripts(); } catch (error) { toast('Saved transcripts could not be listed. ' + plain(error)); } drawLibrary(); }
+function drawLibrary() {
+  const query = $('librarySearch').value.trim().toLowerCase(), box = $('library'); box.textContent = '';
+  const today = new Date().setHours(0, 0, 0, 0), day = 864e5; let title = null, list;
+  const shown = library.filter(x => (x.name + ' ' + (x.sourceFolder || '')).toLowerCase().includes(query));
+  for (const item of shown) {
+    const group = item.created >= today ? 'Today' : item.created >= today - day ? 'Yesterday' : item.created >= today - 6 * day ? 'This week' : 'Earlier';
+    if (group !== title) { title = group; box.append(element('h2', group)); list = element('ul'); box.append(list); }
+    const b = element('button', undefined, 'entry'); b.dataset.id = item.id; b.title = item.name;
+    b.append(element('span', stem(item.name), 'entry-name'), element('small', [item.duration ? Model.clock(item.duration) : '', item.sourceFolder || '', item.edited ? 'edited' : ''].filter(Boolean).join(' · ')));
+    b.onclick = () => openTranscript(item.id); const li = element('li'); li.append(b); list.append(li);
   }
+  if (!shown.length) box.append(element('p', library.length ? 'No transcript has that name.' : 'Finished transcripts appear here.', 'hint'));
+  markLibrary();
+}
+function markLibrary() { for (const b of $('library').querySelectorAll('.entry')) b.toggleAttribute('aria-current', b.dataset.id === current?.id); }
+$('librarySearch').oninput = drawLibrary;
+$('newJob').onclick = goHome;
+
+// ---- Names lists -----------------------------------------------------------------------------------
+let lists = [], draft = [], draftId = null;
+function fillNames(selected = store.get('namesList', '')) {
+  const box = $('namesList'); box.textContent = ''; box.append(new Option('None', ''));
+  for (const list of lists) box.append(new Option(list.name || 'Untitled', list.id));
+  box.append(new Option('Edit lists…', '+')); box.value = lists.some(l => l.id === selected) ? selected : ''; box.dataset.last = box.value;
+}
+$('namesList').onchange = e => { if (e.target.value === '+') { e.target.value = e.target.dataset.last; openNames(e.target.value); } else { e.target.dataset.last = e.target.value; store.set('namesList', e.target.value); } };
+function openNames(id) { draft = structuredClone(lists); if (!draft.length) draft.push({ id: crypto.randomUUID(), name: '', terms: [] }); draftId = draft.some(l => l.id === id) ? id : draft[0].id; drawNames(); $('namesDialog').showModal(); $('listName').focus(); }
+function drawNames() {
+  const box = $('nameLists'); box.textContent = '';
+  for (const list of draft) { const b = element('button', list.name || 'Untitled'); b.type = 'button'; b.toggleAttribute('aria-current', list.id === draftId); b.onclick = () => { draftId = list.id; drawNames(); }; const li = element('li'); li.append(b); box.append(li); }
+  const list = draft.find(l => l.id === draftId); $('namesEdit').hidden = !list; $('removeList').hidden = !list;
+  if (list) { $('listName').value = list.name; $('listTerms').value = list.terms.join('\n'); }
+}
+$('listName').oninput = e => { draft.find(l => l.id === draftId).name = e.target.value; $('nameLists').querySelector('[aria-current]').textContent = e.target.value || 'Untitled'; };
+$('listTerms').oninput = e => { draft.find(l => l.id === draftId).terms = e.target.value.split(/[\n,]/).map(t => t.trim().slice(0, 80)).filter(Boolean); };
+$('addList').onclick = () => { draftId = crypto.randomUUID(); draft.push({ id: draftId, name: '', terms: [] }); drawNames(); $('listName').focus(); };
+$('removeList').onclick = () => { draft = draft.filter(l => l.id !== draftId); draftId = draft[0]?.id; drawNames(); };
+$('openNames').onclick = () => openNames($('namesList').value);
+$('namesForm').onsubmit = async e => {
+  e.preventDefault(); const next = draft.filter(l => l.name.trim() || l.terms.length).map(l => ({ ...l, name: l.name.trim() || 'Untitled', terms: [...new Set(l.terms)] }));
+  try { await api.saveNames(next); lists = next; fillNames(next.some(l => l.id === draftId) && !$('namesList').value ? draftId : $('namesList').value); store.set('namesList', $('namesList').value); $('namesDialog').close(); toast('Names lists saved.'); }
+  catch (error) { toast('The lists could not be saved. ' + plain(error)); }
 };
 
-const dropzone = $('dropzone');
-const isFileDrag = event => Array.from(event.dataTransfer?.types || []).includes('Files');
-window.addEventListener('dragover', event => {
-  if (isFileDrag(event)) event.preventDefault();
-});
-window.addEventListener('drop', event => { if (isFileDrag(event)) event.preventDefault(); });
-dropzone.addEventListener('dragover', event => {
-  if (!isFileDrag(event)) return;
-  event.preventDefault();
-  event.dataTransfer.dropEffect = running ? 'none' : 'copy';
-  dropzone.classList.toggle('drag', !running);
-});
-dropzone.addEventListener('dragleave', event => {
-  if (!dropzone.contains(event.relatedTarget)) dropzone.classList.remove('drag');
-});
-dropzone.addEventListener('drop', event => {
-  event.preventDefault();
-  dropzone.classList.remove('drag');
-  if (running || browsing) {
-    $('queueSummary').textContent = 'Wait for the current action to finish before adding files.';
-    return;
-  }
-  addFiles(Array.from(event.dataTransfer.files, file => {
-    try { return { name: file.name, path: api.pathForFile(file) }; }
-    catch { return { name: file.name, path: '' }; }
-  }));
-});
-
-function updateControls() {
-  const waiting = files.filter(file => ['Waiting', 'Failed', 'Partial'].includes(file.state)).length;
-  $('start').disabled = running || browsing || !waiting;
-  $('start').textContent = running ? 'Transcribing batch' : waiting ? 'Transcribe ' + waiting : 'Transcribe';
-  $('browse').disabled = running || browsing;
-  $('openOptions').disabled = running;
+// ---- First-run downloads ---------------------------------------------------------------------------
+const gb = bytes => (bytes / 1e9).toFixed(1);
+let pace = null;         // where this download was when it started, to tell how long it still takes
+function drawSetup({ parts, state, error, progress }) {
+  const missing = parts && Object.keys(parts).some(p => p !== 'large-v3-turbo' && !parts[p].ready);
+  $('setup').hidden = state === 'ready' || state === 'checking' || (!missing && state !== 'failed' && !progress);
+  if ($('setup').hidden) return;
+  $('setup').dataset.state = state;
+  $('setupTitle').textContent = { failed: 'The download stopped', paused: 'Download paused' }[state] || (parts?.['large-v3']?.ready ? 'Downloading the second model' : 'Getting Whale Local ready');
+  $('setupAction').textContent = { failed: 'Try again', paused: 'Resume' }[state] || 'Pause'; $('setupAction').onclick = () => api.setup(state === 'downloading' ? 'pause' : 'start');
+  const usable = parts?.['large-v3']?.ready ? ' You can already transcribe. Until this is done, Whale works with one model and does not double-check.' : ' You can add files now; they start as soon as the speech model is here.';
+  if (state === 'downloading' && progress) {
+    if (pace?.part !== progress.part || pace.total !== progress.total || progress.done < pace.done) pace = { ...progress, at: Date.now() };
+    const seconds = (Date.now() - pace.at) / 1000, speed = (progress.done - pace.done) / seconds, left = Math.ceil((progress.total - progress.done) / speed / 60);
+    $('setupBar').value = progress.done / progress.total;
+    $('setupText').textContent = (progress.note ? progress.note + '. ' : '') + `${progress.label}: ${gb(progress.done)} of ${gb(progress.total)} GB` + (seconds > 8 && speed > 1e4 && !progress.note ? `, about ${left} min left.` : '.') + usable;
+  } else { pace = null; $('setupText').textContent = state === 'failed' ? error : state === 'paused' ? 'It goes on from where it stopped.' + usable : 'Starting the download.' + usable; }
 }
+api.onSetup(drawSetup); api.setup('status').then(drawSetup, () => {});
 
-async function showTranscript(file) {
-  const request = ++requestNumber;
-  setPage('results');
-  try {
-    if (!file.result) {
-      $('resultsSummary').textContent = 'Opening transcript';
-      file.result = await api.readTranscript(file.id);
-      const labels = file.result.labels;
-      if (Array.isArray(labels?.speakers) && labels.speakers.length === file.result.chunks.length) {
-        file.result.chunks.forEach((chunk, index) => { chunk.speaker = labels.speakers[index]; });
-        file.names = new Map(labels.names);
+// ---- Queue -----------------------------------------------------------------------------------------
+const STEPS = { whale: [['prepare', 'Read'], ['listen', 'First listen'], ['second', 'Second listen'], ['compare', 'Compare'], ['timing', 'Time words']], several: [['prepare', 'Read'], ['listen', 'First listen'], ['second', 'Second listen']], other: [['prepare', 'Read'], ['listen', 'Listen']] };
+const MODE_NOTES = { whale: 'Whisper and Qwen both listen. Doubtful words are underlined, and a + shows where a word may be missing.', dolphin: 'One model, no second check. Only its own doubts are underlined.', cheetah: 'For a rough read. Expect more mistakes.' };
+const jobs = []; let nextJob = 1, working = false;
+const mode = () => document.querySelector('[name=mode]:checked').value;
+const people = () => document.querySelector('[name=people]:checked').value;
+const SEVERAL_NOTES = { whale: 'One model writes, a second one checks. Only the biggest doubts are underlined, about 10 per minute.', dolphin: 'One model, no second check. Only its biggest doubts are underlined.', cheetah: MODE_NOTES.cheetah };
+function setModeNote() { store.set('mode', mode()); store.set('people', people()); $('modeNote').textContent = (people() === 'several' ? SEVERAL_NOTES : MODE_NOTES)[mode()]; }
+$('modes').onchange = $('people').onchange = setModeNote;
+$('language').onchange = e => store.set('language', e.target.value); $('speakerCount').onchange = e => store.set('speakerCount', e.target.value);
+
+function addFiles(files) {
+  const list = lists.find(l => l.id === $('namesList').value), count = Number($('speakerCount').value);
+  for (const f of files) {
+    if (!f.path) continue;
+    jobs.push({ id: nextJob++, name: f.name, state: 'waiting', step: null, done: 0, options: { file: f.path, mode: mode(), people: people(), language: $('language').value, speakers: count !== 0, speakerCount: count || -1, names: list ? list.terms.join(', ') : '' } });
+  }
+  drawQueue(); work();
+}
+const stepsOf = job => [...(STEPS[job.options.mode === 'whale' && job.options.people === 'several' ? 'several' : job.options.mode] || STEPS.other), ...(job.options.speakers ? [['speakers', 'Speakers']] : [])];
+function drawQueue() {
+  const waiting = jobs.filter(j => j.state === 'waiting' || j.state === 'running').length;
+  $('queueBlock').hidden = !jobs.length; $('queueBadge').hidden = !waiting; $('queueBadge').textContent = waiting; $('clearDone').hidden = !jobs.some(j => !['waiting', 'running'].includes(j.state));
+  const box = $('queue'); box.textContent = ''; for (const job of jobs) { job.node = element('li', undefined, 'job'); box.append(job.node); drawJob(job); }
+}
+function drawJob(job) {
+  const li = job.node; if (!li) return;
+  if (job.state === 'running' && li.dataset.state === 'running') return updateJob(job);
+  li.dataset.state = job.state; li.textContent = '';
+  const head = element('div', undefined, 'job-head'), name = element('span', stem(job.name), 'job-name'); name.title = job.name; head.append(name, peopleChoice(job));
+  const action = (label, run, className) => { const b = element('button', label, className || 'text-button'); b.onclick = run; head.append(b); };
+  const note = { waiting: 'Waiting', cancelled: 'Cancelled', failed: job.error, done: 'Ready' }[job.state];
+  if (note) head.append(element('span', note, 'job-note'));
+  if (job.state === 'running') { head.append(job.label = element('span', '', 'job-note')); action('Cancel', () => cancel(job)); }
+  if (job.state === 'waiting') action('Remove', () => { jobs.splice(jobs.indexOf(job), 1); drawQueue(); });
+  if (job.state === 'done') action('Open', () => openTranscript(job.result.id), 'small');
+  if (job.state === 'failed' || job.state === 'cancelled') action('Try again', () => { Object.assign(job, { state: 'waiting', step: null, done: 0, error: null }); drawQueue(); work(); });
+  li.append(head);
+  if (job.state === 'running') {
+    const track = element('ol', undefined, 'steps'); job.bars = new Map();
+    for (const [key, label] of stepsOf(job)) { const step = element('li'), bar = element('span', undefined, 'bar'), fill = element('i'); bar.append(fill); step.append(bar, element('span', label)); track.append(step); job.bars.set(key, { step, fill }); }
+    li.append(track); updateJob(job);
+  }
+}
+// Every file has its own choice; it can be changed until the file starts.
+function peopleChoice(job) {
+  if (job.state === 'running' || job.state === 'done') return element('span', PEOPLE[job.options.people], 'job-people');
+  const box = element('span', undefined, 'job-switch'); box.setAttribute('role', 'group'); box.setAttribute('aria-label', 'Who is talking in ' + stem(job.name));
+  for (const [value, label] of Object.entries(PEOPLE)) {
+    const b = element('button', label); b.setAttribute('aria-pressed', job.options.people === value);
+    b.onclick = () => { job.options.people = value; drawJob(job); job.node.querySelector('.job-switch [aria-pressed=true]').focus(); }; box.append(b);
+  }
+  return box;
+}
+function updateJob(job) {
+  const order = stepsOf(job).map(s => s[0]), at = order.indexOf(job.step);
+  order.forEach((key, i) => { const { step, fill } = job.bars.get(key), part = i < at ? 1 : i === at ? job.done : 0; fill.style.transform = `scaleX(${part})`; step.className = i < at ? 'past' : i === at ? (part ? 'active' : 'active unknown') : ''; });
+  job.label.textContent = job.cancelling ? 'Stopping…' : (job.message || 'Starting') + (job.done ? `  ${Math.round(job.done * 100)}%` : '');
+}
+api.onJobEvent(e => {
+  const job = jobs.find(j => j.id === e.jobId); if (!job || job.state !== 'running') return;
+  const step = stepsOf(job).some(s => s[0] === e.step) ? e.step : job.step || 'prepare';
+  if (step !== job.step) { job.step = step; job.done = 0; }
+  if (e.message) job.message = e.message;
+  if (e.stage === 'progress' && e.duration) job.done = Math.min(1, e.seconds / e.duration);
+  drawJob(job);
+});
+function cancel(job) { job.cancelling = true; drawJob(job); api.cancelJob(); }
+async function work() {
+  if (working) return; working = true;
+  for (let job; (job = jobs.find(j => j.state === 'waiting'));) {
+    Object.assign(job, { state: 'running', step: 'prepare', done: 0, message: 'Opening', cancelling: false }); drawQueue();
+    try {
+      const result = await api.transcribe({ jobId: job.id, ...job.options });
+      if (result.cancelled) job.state = 'cancelled';
+      else {
+        job.state = 'done'; job.result = result; await loadLibrary();
+        if (!$('home').hidden && !jobs.some(j => j.state === 'waiting')) await openTranscript(result.id);
+        else toast(`${stem(job.name)} is ready.`, { label: 'Open', run: () => openTranscript(result.id) });
       }
-    }
-    if (request !== requestNumber || $('resultsPage').hidden) return;
-    selected = file;
-    paintResults();
-    paintReader();
-    $('readerTitle').focus();
-  } catch (error) {
-    if (request === requestNumber) $('resultsSummary').textContent = 'Could not open this transcript. ' + error.message;
+    } catch (error) { job.state = 'failed'; job.error = plain(error); }
+    drawQueue();
   }
+  working = false;
 }
+$('clearDone').onclick = () => { for (let i = jobs.length; i--;) if (!['waiting', 'running'].includes(jobs[i].state)) jobs.splice(i, 1); drawQueue(); };
+$('dropzone').onclick = async () => addFiles(await api.pickAudio());
+let dragDepth = 0;
+addEventListener('dragenter', e => { e.preventDefault(); if (!dragDepth++) document.body.classList.add('dragging'); });
+addEventListener('dragleave', () => { if (!--dragDepth) document.body.classList.remove('dragging'); });
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging'); const files = [...e.dataTransfer.files].map(f => ({ name: f.name, path: api.pathForFile(f) })); if (files.length) { if ($('home').hidden) goHome(); addFiles(files); } });
+api.onCloseBlocked(() => toast('A recording is still being transcribed.', { label: 'Cancel it', run: () => { const job = jobs.find(j => j.state === 'running'); if (job) cancel(job); } }));
 
-function removeFromQueue(file) {
-  if (running) return;
-  files.splice(files.indexOf(file), 1);
-  paintQueue();
-  const next = $('queue').querySelector('button');
-  (next || $('browse')).focus();
+// The drop area is a resting waveform, the same shape the player uses.
+function drawDrop() {
+  const canvas = $('dropWave'), w = canvas.clientWidth, h = canvas.clientHeight; if (!w) return;
+  const scale = devicePixelRatio || 1; canvas.width = w * scale; canvas.height = h * scale;
+  const c = canvas.getContext('2d'), colour = getComputedStyle(document.documentElement).getPropertyValue('--wave').trim(); c.scale(scale, scale); c.fillStyle = colour;
+  for (let x = 0, i = 0; x < w; x += 7, i++) { const n = Math.abs(Math.sin(i * .31) * Math.sin(i * .113 + 1) * Math.sin(i * 1.7)), size = 4 + n * h * .8 * Math.sin(Math.PI * x / w); c.beginPath(); c.roundRect(x, (h - size) / 2, 3, size, 1.5); c.fill(); }
 }
+addEventListener('resize', drawDrop);
 
-function paintQueue() {
-  $('queue').replaceChildren();
-  queueRows.clear();
-  const visible = files;
-  $('queue').hidden = !visible.length;
-  for (const file of visible) {
-    const entry = element('li');
-    const row = element('div', undefined, 'file-row');
-    const name = element('span', file.name, 'file-name');
-    name.title = file.path;
-    row.append(name, element('span', file.state, 'file-state'));
-    if (file.result) row.append(button('Open', () => showTranscript(file.result)));
-    const remove = button('×', () => removeFromQueue(file), 'quiet');
-    remove.setAttribute('aria-label', 'Remove ' + file.name + ' from queue');
-    remove.disabled = running;
-    row.append(remove);
-    entry.append(row);
-    const detail = element('p', undefined, 'file-detail');
-    const meter = element('progress');
-    meter.max = 100;
-    meter.setAttribute('aria-label', 'Progress for ' + file.name);
-    entry.append(detail, meter);
-    queueRows.set(file.id, { detail, meter });
-    paintProgress(file);
-    $('queue').append(entry);
-  }
-  updateControls();
-}
+// ---- Search bar ----
+const findOptions = () => ({ matchCase: $('findCase').checked, whole: $('findWhole').checked });
+function countHits() { $('findCount').textContent = $('findText').value ? (reader.hits.length ? `${reader.hit + 1} of ${reader.hits.length}` : 'No matches') : ''; for (const id of ['replaceOne', 'replaceAll', 'findPrev', 'findNext']) $(id).disabled = !reader.hits.length; }
+const runFind = () => { reader.search($('findText').value, findOptions()); countHits(); };
+function openFind() { const chosen = getSelection().toString().trim(); $('findBar').hidden = false; if (chosen && chosen.length < 80) $('findText').value = chosen; $('findText').focus(); $('findText').select(); runFind(); }
+function closeFind() { $('findBar').hidden = true; reader.clearSearch(); }
+$('openFind').onclick = () => $('findBar').hidden ? openFind() : closeFind(); $('closeFind').onclick = closeFind;
+$('findText').oninput = $('findCase').onchange = $('findWhole').onchange = runFind;
+$('findBar').onsubmit = e => { e.preventDefault(); reader.stepHit(1); countHits(); };
+$('findPrev').onclick = () => { reader.stepHit(-1); countHits(); };
+$('replaceOne').onclick = () => { reader.replace($('replaceText').value, false); countHits(); };
+$('replaceAll').onclick = () => { const n = reader.replace($('replaceText').value, true); countHits(); toast(`Replaced ${n} ${n === 1 ? 'match' : 'matches'}.`, { label: 'Undo', run: () => reader.undo() }); };
+$('replaceText').onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); $('replaceOne').click(); } };
 
-function paintProgress(file) {
-  const { detail, meter } = queueRows.get(file.id);
-  detail.textContent = file.detail;
-  detail.hidden = !file.detail;
-  detail.classList.toggle('warning', ['Failed', 'Partial', 'Warning'].includes(file.state));
-  meter.hidden = file.state !== 'Processing';
-  if (file.progress === null) meter.removeAttribute('value');
-  else meter.value = file.progress;
-}
-
-function paintResults() {
-  const completed = Array.from(transcripts.values()).reverse();
-  $('resultCount').textContent = completed.length;
-  $('resultCount').hidden = !completed.length;
-  $('resultsSummary').textContent = completed.length
-    ? 'Choose a recording to read or export its transcript.' : 'Completed recordings appear here.';
-  $('results').replaceChildren();
-  $('resultsHeading').hidden = Boolean(selected);
-  $('backToResults').hidden = !selected;
-  $('results').hidden = Boolean(selected) || !completed.length;
-  const counts = new Map();
-  for (const file of completed) counts.set(file.name, (counts.get(file.name) || 0) + 1);
-  for (const file of completed) {
-    const row = element('li');
-    const link = button(file.name, () => showTranscript(file), 'result-link');
-    link.title = file.path || file.name;
-    if (counts.get(file.name) > 1) {
-      const date = file.created ? new Date(file.created).toLocaleString() : '';
-      link.append(element('small', [file.sourceFolder, date].filter(Boolean).join(' · '), 'result-source'));
-    }
-    row.append(link);
-    $('results').append(row);
-  }
-}
-
-function timestamp(seconds, subtitle = false) {
-  if (!Number.isFinite(seconds)) return null;
-  const ms = Math.max(0, Math.round(seconds * 1000));
-  const hh = Math.floor(ms / 3600000);
-  const mm = Math.floor(ms / 60000) % 60;
-  const ss = Math.floor(ms / 1000) % 60;
-  const clock = [hh, mm, ss].map(n => String(n).padStart(2, '0')).join(':');
-  return subtitle ? clock + ',' + String(ms % 1000).padStart(3, '0') : clock;
-}
-
-function speakerName(file, chunk) {
-  return chunk.speaker ? (file.names?.get(chunk.speaker) || chunk.speaker) : '';
-}
-
-function paintReader() {
-  $('reader').hidden = !selected?.result;
-  if (!selected?.result) return;
-  const { result } = selected;
-  $('readerTitle').textContent = selected.name;
-  $('readerMeta').textContent = [result.language?.toUpperCase(), timestamp(result.duration),
-    result.device?.toUpperCase()].filter(Boolean).join(' · ');
-  $('readerWarning').textContent = result.warning || '';
-  $('readerWarning').hidden = !result.warning;
-  $('transcript').replaceChildren();
-  const items = document.createDocumentFragment();
-  for (const chunk of result.chunks) {
-    const row = element('li');
-    const time = $('showTimes').checked ? timestamp(chunk.start) : null;
-    if (time) {
-      row.classList.add('timed');
-      row.append(element('span', time, 'time'));
-    }
-    const content = element('div');
-    const name = speakerName(selected, chunk);
-    if (name) content.append(element('strong', name, 'speaker'));
-    content.append(document.createTextNode(chunk.text));
-    row.append(content);
-    items.append(row);
-  }
-  if (!result.chunks.length) items.append(element('li', result.text || 'No speech was detected.'));
-  $('transcript').append(items);
-  $('openSpeakers').disabled = !result.chunks.length;
-  $('openExport').disabled = !result.chunks.length && !result.text;
-  $('copy').disabled = $('openExport').disabled;
-}
-
-function plainText(file, times) {
-  return file.result.chunks.map(chunk => {
-    const time = times && timestamp(chunk.start);
-    const name = speakerName(file, chunk);
-    return (time ? '[' + time + '] ' : '') + (name ? name + ': ' : '') + chunk.text;
-  }).join('\n') || file.result.text;
-}
-
-function subtitles(file) {
-  return file.result.chunks.filter(chunk => Number.isFinite(chunk.start) && Number.isFinite(chunk.end) &&
-    chunk.end > chunk.start).map((chunk, index) => {
-    const name = speakerName(file, chunk);
-    const text = ((name ? name + ': ' : '') + chunk.text).replace(/[&<>]/g, character =>
-      ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[character]);
-    return [index + 1, timestamp(chunk.start, true) + ' --> ' + timestamp(chunk.end, true), text].join('\r\n');
-  }).join('\r\n\r\n');
-}
-
-$('showTimes').onchange = paintReader;
-$('copy').onclick = async () => {
-  try {
-    await navigator.clipboard.writeText(plainText(selected, $('showTimes').checked));
-    announce('Transcript copied.');
-    $('copy').textContent = 'Copied';
-    setTimeout(() => { $('copy').textContent = 'Copy'; }, 1400);
-  } catch (error) {
-    announce('Could not copy the transcript. Use Export to save it.');
-    $('readerWarning').hidden = false;
-    $('readerWarning').textContent = error.message;
-  }
+$('undo').onclick = () => reader.undo(); $('redo').onclick = () => reader.redo();
+$('nextDoubt').onclick = () => reader.stepDoubt(1); $('prevDoubt').onclick = () => reader.stepDoubt(-1);
+$('more').onclick = () => {
+  const box = $('popover'); if (box.matches(':popover-open')) return reader.closePopover();
+  box.textContent = ''; const menu = element('div', undefined, 'menu');
+  const add = (label, run, off) => { const b = element('button', label); b.disabled = Boolean(off); b.onclick = () => { reader.closePopover(); run(); }; menu.append(b); };
+  add('Copy all text', async () => { await navigator.clipboard.writeText(Model.toTxt(reader.lines)); toast('Copied.'); });
+  add('Go back to the original', restoreOriginal, !current.edited); box.append(menu); reader.place($('more'));
 };
-
-function syncExport() {
-  $('exportTimes').disabled = !$('includeTxt').checked;
-  $('saveExport').disabled = exporting || (!$('includeTxt').checked && !$('includeSrt').checked);
-}
-$('openExport').onclick = () => {
-  $('includeTxt').checked = true;
-  $('includeSrt').checked = false;
-  $('includeSrt').disabled = !selected.result.chunks.some(chunk =>
-    Number.isFinite(chunk.start) && Number.isFinite(chunk.end) && chunk.end > chunk.start);
-  $('exportTimes').checked = true;
-  $('exportError').hidden = true;
-  syncExport();
-  $('exportDialog').showModal();
-};
-$('includeTxt').onchange = $('includeSrt').onchange = syncExport;
-$('exportDialog').addEventListener('cancel', event => { if (exporting) event.preventDefault(); });
-$('exportForm').onsubmit = async event => {
-  event.preventDefault();
-  if (exporting || $('saveExport').disabled) return;
-  exporting = true;
-  syncExport();
-  $('exportError').hidden = true;
-  try {
-    const withText = $('includeTxt').checked;
-    const withSubtitles = $('includeSrt').checked;
-    const saved = await api.exportTranscript({
-      name: selected.name,
-      txt: withText ? plainText(selected, $('exportTimes').checked) + '\n' : null,
-      srt: withSubtitles ? subtitles(selected) + '\r\n' : null
-    });
-    if (saved) { $('exportDialog').close(); announce('Export saved.'); }
-  } catch (error) {
-    $('exportError').textContent = 'Could not save. ' + error.message;
-    $('exportError').hidden = false;
-  } finally {
-    exporting = false;
-    syncExport();
-  }
-};
-
-const newSpeakerValue = '__new_speaker__';
-let draftSpeakers;
-let draftNames;
-function storeSpeakerChoice() {
-  const index = Number($('speakerLine').dataset.previous);
-  let choice = $('lineSpeaker').value;
-  if (choice === newSpeakerValue) {
-    const name = $('newSpeaker').value.trim();
-    if (!name) return;
-    choice = 'manual-' + crypto.randomUUID();
-    draftNames.set(choice, name);
-    addSpeakerField(choice, name);
-    $('lineSpeaker').add(new Option(name, choice));
-  }
-  draftSpeakers[index] = choice || null;
+async function restoreOriginal() {
+  await flushSave(); const doc = current;
+  try { await api.restoreOriginal(doc.id); } catch (error) { return toast('Could not go back to the original. ' + plain(error)); }
+  reader.apply(Model.fromResult(doc.result)); clearTimeout(saveTimer); doc.dirty = false; doc.edited = false; const item = library.find(x => x.id === doc.id); if (item) item.edited = false; drawLibrary(); describe(); refreshTools();
+  toast('Back to the original.', { label: 'Undo', run: () => reader.undo() });
 }
 
-function addSpeakerField(id, name) {
-  const field = element('input');
-  field.type = 'text';
-  field.maxLength = 80;
-  field.value = name;
-  field.dataset.speaker = id;
-  field.setAttribute('aria-label', 'Rename ' + name);
-  $('speakerFields').append(field);
+// ---- Export ----
+const captionOptions = () => ({ maxChars: Math.min(120, Math.max(8, Number($('maxChars').value) || Model.DEFAULTS.maxChars)), maxWords: Math.max(0, Number($('maxWords').value) || 0), maxLines: Number($('maxLines').value) });
+function exportFiles() {
+  const lines = reader.lines, speakers = $('withSpeakers').checked, files = [];
+  if ($('asTxt').checked) files.push({ type: 'txt', content: Model.toTxt(lines, { times: $('withTimes').checked, speakers }) });
+  if ($('asSrt').checked) files.push({ type: 'srt', content: Model.toSrt(lines, captionOptions(), speakers) });
+  if ($('asJson').checked) files.push({ type: 'json', content: Model.toJson(speakers ? lines : lines.map(l => ({ ...l, speaker: null })), { name: current.name, language: current.result.language, duration: current.result.duration }) });
+  return files;
 }
-
-function populateSegment() {
-  const index = Number($('speakerLine').value);
-  $('speakerLine').dataset.previous = String(index);
-  $('lineSpeaker').value = draftSpeakers[index] || '';
-  $('newSpeaker').value = '';
-  $('lineSpeaker').onchange();
+function drawExport() {
+  const files = exportFiles(); $('captionSettings').hidden = !$('asSrt').checked; $('saveExport').disabled = !files.length; $('saveExport').textContent = files.length > 1 ? `Save ${files.length} files` : 'Save file';
+  const shown = files.find(f => f.type === 'srt') || files[0]; $('previewTitle').textContent = shown ? 'Preview, .' + shown.type : 'Preview';
+  $('exportPreview').textContent = shown ? shown.content.slice(0, 1400) : 'Choose at least one format.';
 }
+$('openExport').onclick = () => { reader.finishEdit(true); const o = store.get('captions', Model.DEFAULTS); $('maxChars').value = o.maxChars; $('maxWords').value = o.maxWords || ''; $('maxLines').value = o.maxLines; $('exportError').hidden = true; drawExport(); $('exportDialog').showModal(); };
+$('exportForm').oninput = () => { store.set('captions', captionOptions()); drawExport(); };
+$('exportForm').onsubmit = async e => { e.preventDefault(); try { const saved = await api.exportFiles({ name: current.name, files: exportFiles() }); if (saved) { $('exportDialog').close(); toast('Saved.'); } } catch (error) { $('exportError').textContent = 'The files could not be saved. ' + plain(error); $('exportError').hidden = false; } };
 
-$('openSpeakers').onclick = () => {
-  draftSpeakers = selected.result.chunks.map(chunk => chunk.speaker || null);
-  draftNames = new Map(selected.names || []);
-  $('speakerFields').replaceChildren();
-  $('speakerLine').replaceChildren();
-  $('lineSpeaker').replaceChildren(new Option('Unlabeled', ''), new Option('Add a speaker', newSpeakerValue));
-  for (const id of new Set(draftSpeakers.filter(Boolean))) {
-    const name = draftNames.get(id) || id;
-    addSpeakerField(id, name);
-    $('lineSpeaker').add(new Option(name, id));
-  }
-  selected.result.chunks.forEach((chunk, index) => {
-    $('speakerLine').add(new Option((timestamp(chunk.start) || 'Segment ' + (index + 1)) +
-      ' · ' + chunk.text.replace(/\s+/g, ' ').slice(0, 90), index));
-  });
-  populateSegment();
-  $('speakerError').hidden = true;
-  $('speakersDialog').showModal();
-};
-$('lineSpeaker').onchange = () => {
-  const adding = $('lineSpeaker').value === newSpeakerValue;
-  $('newSpeakerLabel').hidden = $('newSpeaker').hidden = !adding;
-  $('newSpeaker').required = adding;
-};
-$('speakerLine').onchange = () => { storeSpeakerChoice(); populateSegment(); };
-$('speakersDialog').addEventListener('cancel', event => { if (savingLabels) event.preventDefault(); });
-$('speakerForm').onsubmit = async event => {
-  event.preventDefault();
-  if (savingLabels) return;
-  storeSpeakerChoice();
-  for (const field of $('speakerFields').querySelectorAll('input')) {
-    const id = field.dataset.speaker;
-    if (field.value.trim()) draftNames.set(id, field.value.trim());
-  }
-  const file = selected;
-  const submit = $('speakerForm').querySelector('footer .primary');
-  savingLabels = submit.disabled = true;
-  $('speakerError').hidden = true;
-  try {
-    await api.saveSpeakerLabels({ id: file.id, labels: { speakers: draftSpeakers, names: [...draftNames] } });
-    file.names = draftNames;
-    file.result.chunks.forEach((chunk, index) => { chunk.speaker = draftSpeakers[index]; });
-    $('speakersDialog').close();
-    paintReader();
-    announce('Speaker labels updated.');
-  } catch (error) {
-    $('speakerError').textContent = 'Could not save speaker labels. ' + error.message;
-    $('speakerError').hidden = false;
-  } finally {
-    savingLabels = submit.disabled = false;
-  }
-};
-
-function batchEvent(message) {
-  const file = files.find(entry => entry.id === message.id);
-  if (!file || !running) return;
-  if (message.stage === 'result') {
-    const transcript = { id: message.result.id, name: file.name, path: file.path,
-      sourceFolder: message.result.sourceFolder, created: message.result.created, result: message.result };
-    file.result = transcript;
-    transcripts.set(transcript.id, transcript);
-    file.detail = message.result.warning || '';
-    file.state = file.detail.startsWith('Repeated-speech') ? 'Partial' : file.detail ? 'Warning' : 'Complete';
-    paintResults();
-    announce(file.name + ' · ' + file.state);
-  } else if (message.stage === 'failed') {
-    file.state = 'Failed';
-    file.detail = message.message;
-    announce(file.name + ' failed');
-  } else {
-    const alreadyProcessing = file.state === 'Processing';
-    file.state = 'Processing';
-    file.detail = String(message.message || '').replace(/\uFFFD/g, '');
-    file.progress = message.stage === 'progress' && Number.isFinite(message.seconds) &&
-      Number.isFinite(message.duration) && message.duration > 0
-      ? Math.min(99, Math.max(0, Math.floor(message.seconds / message.duration * 100))) : null;
-    if (alreadyProcessing && queueRows.has(file.id)) {
-      paintProgress(file);
-      return;
-    }
-  }
-  paintQueue();
-}
-api.onBatchEvent(batchEvent);
-api.onBatchCloseBlocked(() => {
-  setPage('queue');
-  $('queueSummary').textContent = 'Finish processing the current batch before closing Whale Local.';
-  $('queueTitle').focus();
-});
-api.listTranscripts().then(history => {
-  const current = [...transcripts];
-  transcripts.clear();
-  for (const file of history.reverse()) transcripts.set(file.id, file);
-  for (const [id, file] of current) {
-    transcripts.delete(id);
-    transcripts.set(id, file);
-  }
-  paintResults();
-}).catch(error => { $('resultsSummary').textContent = 'Could not load transcript history. ' + error.message; });
-api.onAppUpdate(update => {
-  const text = {
-    checking: 'Checking for updates…',
-    available: 'Whale Local ' + update.version + ' found. Downloading…',
-    downloading: 'Downloading Whale Local update · ' + update.percent + '%',
-    downloaded: 'Update downloaded. It will install when transcription is finished.',
-    installing: 'Installing the Whale Local update',
-    'up-to-date': 'Whale Local is up to date' + (update.version ? ' · ' + update.version : ''),
-    error: 'Could not check for updates. Check your internet and try again.'
-  }[update.state];
-  $('updateStatus').textContent = text || 'Automatic update checks are active.';
-  $('updateNotice').textContent = text || '';
-  $('updateNotice').hidden = !text;
-  $('checkUpdates').disabled = ['checking', 'available', 'downloading', 'downloaded', 'installing'].includes(update.state);
+// ---- Settings and updates ----
+$('openSettings').onclick = () => $('settingsDialog').showModal();
+for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
+const setSize = px => document.documentElement.style.setProperty('--reading', px + 'px');
+$('textSize').value = store.get('textSize', 17); setSize($('textSize').value); $('textSize').oninput = e => { setSize(e.target.value); store.set('textSize', Number(e.target.value)); };
+$('followVoice').checked = reader.follow = store.get('follow', true); $('followVoice').onchange = e => { reader.follow = e.target.checked; store.set('follow', reader.follow); };
+$('checkUpdates').onclick = () => api.checkForUpdates();
+api.onAppUpdate(({ state, version, percent, manual }) => {
+  const text = { checking: 'Checking…', available: `Version ${version} is downloading.`, 'up-to-date': 'You have the latest version.', downloading: `Downloading, ${percent}%`, downloaded: 'Ready. It installs when no recording is running.', installing: 'Restarting to install the update.', error: manual ? 'Updates work only in the installed app, or you are offline.' : '' }[state];
+  if (text) { $('updateStatus').textContent = text; if (state === 'installing') toast(text); }
 });
 
-$('checkUpdates').onclick = async () => {
-  $('checkUpdates').disabled = true;
-  $('updateStatus').textContent = 'Checking for updates…';
-  try {
-    await api.checkForUpdates();
-  } catch (error) {
-    $('updateStatus').textContent = 'Could not check for updates. Check your internet and try again.';
-    $('checkUpdates').disabled = false;
-  }
-};
+// ---- Keyboard ----
+addEventListener('keydown', e => {
+  if (document.querySelector('dialog[open]')) return;
+  const typing = e.target.closest('input, textarea, select, [contenteditable]'), open = !$('readerView').hidden, command = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
+  if (!open) return;
+  if (command && key === 'f') { e.preventDefault(); return openFind(); }
+  if (e.key === 'Escape') { if (reader.doubt || $('popover').matches(':popover-open')) reader.closePopover(); else if (!$('findBar').hidden) closeFind(); return; }
+  if (typing) return;
+  if (command && key === 'z') { e.preventDefault(); return e.shiftKey ? reader.redo() : reader.undo(); }
+  if (command && key === 'y') { e.preventDefault(); return reader.redo(); }
+  if (command || e.altKey) return;
+  if (key === ' ') { e.preventDefault(); return player.toggle(); }
+  const act = { n: () => reader.stepDoubt(e.shiftKey ? -1 : 1), a: () => reader.settleDoubt(true), k: () => reader.settleDoubt(false), r: () => reader.doubt && reader.replay(),
+    '[': () => stepSpeed(-1), ']': () => stepSpeed(1), arrowleft: () => player.seek(player.time - 3), arrowright: () => player.seek(player.time + 3) }[key];
+  if (act) { e.preventDefault(); act(); }
+  if (key === 'e' && reader.activeLine) { e.preventDefault(); reader.edit(reader.activeLine); }
+});
 
-$('start').onclick = async () => {
-  if (running || browsing) return;
-  const batch = files.filter(file => ['Waiting', 'Failed', 'Partial'].includes(file.state));
-  if (!batch.length) return;
-  running = true;
-  for (const file of batch) {
-    file.state = 'Queued';
-    file.detail = '';
-  }
-  $('queueSummary').textContent = 'Processing ' + batch.length + (batch.length === 1 ? ' recording' : ' recordings');
-  paintQueue();
-  try {
-    await api.transcribeBatch({
-      jobs: batch.map(({ id, path }) => ({ id, path })),
-      mode: $('mode').value,
-      language: $('language').value,
-      speakers: $('detectSpeakers').checked,
-      speakerCount: Number($('speakerCount').value)
-    });
-  } catch (error) {
-    for (const file of batch) {
-      if (['Queued', 'Processing'].includes(file.state)) {
-        file.state = 'Failed';
-        file.detail = error.message;
-      }
-    }
-  } finally {
-    running = false;
-    for (const file of batch) {
-      if (['Queued', 'Processing'].includes(file.state)) {
-        file.state = 'Failed';
-        file.detail = 'The batch ended before this file finished. Try again.';
-      }
-    }
-    const completed = batch.filter(file => ['Complete', 'Warning'].includes(file.state)).length;
-    $('queueSummary').textContent = completed + ' of ' + batch.length + ' completed' +
-      (completed < batch.length ? ' · Check the remaining files below' : '');
-    paintQueue();
-  }
-};
+// ---- Start ----
+for (const [name, first] of [['mode', 'whale'], ['people', 'one']]) { const m = document.querySelector(`[name=${name}][value="${store.get(name, first)}"]`); if (m) m.checked = true; }
+$('language').value = store.get('language', 'auto'); $('speakerCount').value = store.get('speakerCount', '0'); setModeNote(); setSpeed(speed);
+api.getNames().then(found => { lists = found; fillNames(); }, () => fillNames());
+applyTheme(); show('home'); loadLibrary(); document.fonts.ready.then(drawDrop);

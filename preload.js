@@ -1,16 +1,26 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
+const call = channel => value => ipcRenderer.invoke(channel, value);
+const listen = channel => callback => { ipcRenderer.on(channel, (_, data) => callback(data)); };
+
 contextBridge.exposeInMainWorld('transcriber', {
-  pickAudio: () => ipcRenderer.invoke('pick-audio'),
+  pickAudio: call('pick-audio'),
   pathForFile: file => webUtils.getPathForFile(file),
-  transcribeBatch: options => ipcRenderer.invoke('transcribe-batch', options),
-  setWindowTheme: light => ipcRenderer.invoke('set-window-theme', light),
-  exportTranscript: options => ipcRenderer.invoke('export-transcript', options),
-  listTranscripts: () => ipcRenderer.invoke('list-transcripts'),
-  readTranscript: id => ipcRenderer.invoke('read-transcript', id),
-  saveSpeakerLabels: options => ipcRenderer.invoke('save-speaker-labels', options),
-  onBatchCloseBlocked: callback => { ipcRenderer.on('batch-close-blocked', () => callback()); },
-  onBatchEvent: callback => { ipcRenderer.on('batch-event', (_, data) => callback(data)); },
-  checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
-  onAppUpdate: callback => { ipcRenderer.on('app-update-status', (_, data) => callback(data)); }
+  transcribe: call('transcribe'),
+  cancelJob: call('cancel-job'),
+  onJobEvent: listen('job-event'),
+  onCloseBlocked: listen('close-blocked'),
+  listTranscripts: call('list-transcripts'),
+  readTranscript: call('read-transcript'),
+  linkRecording: call('link-recording'),
+  saveEdits: call('save-edits'),
+  restoreOriginal: call('restore-original'),
+  getNames: call('get-names'),
+  saveNames: call('save-names'),
+  exportFiles: call('export-files'),
+  setWindowTheme: call('set-window-theme'),
+  setup: call('setup'),
+  onSetup: listen('setup-status'),
+  checkForUpdates: call('check-for-updates'),
+  onAppUpdate: listen('app-update-status')
 });

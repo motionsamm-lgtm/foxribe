@@ -2,12 +2,22 @@ const { app, BrowserWindow, ipcMain, dialog } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { createHash, randomUUID } = require('node:crypto');
+const { pathToFileURL } = require('node:url');
 const { spawn } = require('child_process');
 const { autoUpdater } = require('electron-updater');
 
+// Running from source (Whale v2): keep data apart from the installed app, which stays untouched.
+// Its transcripts are still listed, read-only; edits to them are saved on this side.
+const development = !app.isPackaged;
+const installedData = path.join(app.getPath('appData'), 'whale-local-transcriber');
+if (process.env.WHALE_USERDATA) app.setPath('userData', path.resolve(process.env.WHALE_USERDATA));
+else if (development) app.setPath('userData', path.join(app.getPath('appData'), 'whale-local-v2'));
+const olderRoots = development && process.env.WHALE_OLD !== '0' ? [path.join(installedData, 'transcripts')] : [];
+
 // Give Chromium its own writable session/cache folder, and avoid multiple app
 // instances competing for the same persistent cache files on Windows.
-const sessionRoot = path.join(process.env.LOCALAPPDATA || app.getPath('userData'), 'WhaleLocal', 'SessionData');
+const sessionRoot = development || process.env.WHALE_USERDATA ? path.join(app.getPath('userData'), 'SessionData')
+  : path.join(process.env.LOCALAPPDATA || app.getPath('userData'), 'WhaleLocal', 'SessionData');
 try {
   fs.mkdirSync(sessionRoot, { recursive: true });
   app.setPath('sessionData', sessionRoot);
@@ -17,9 +27,8 @@ try {
   console.warn('Could not configure the optional Chromium cache directory:', error.message);
 }
 
-// This app's UI is lightweight. Its transcription GPU is a separate Python
-// process, so using software rendering here does not disable CUDA transcription.
-app.disableHardwareAcceleration();
+// Set WHALE_SOFTWARE_UI=1 if a graphics driver misbehaves.
+if (process.env.WHALE_SOFTWARE_UI === '1') app.disableHardwareAcceleration();
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) app.quit();
@@ -100,19 +109,20 @@ function startAutomaticUpdates() {
 ipcMain.handle('check-for-updates', () => requestUpdateCheck(true));
 function createWindow() {
   win = new BrowserWindow({
-    width: 1120, height: 780, minWidth: 560, minHeight: 460,
-    backgroundColor: '#111214', title: 'Whale — Local Transcriber',
+    width: 1240, height: 820, minWidth: 720, minHeight: 520, show: false,
+    backgroundColor: '#0f1420', title: 'Whale — Local Transcriber',
     ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: {
-      color: '#181c1b', symbolColor: '#e8eeeb', height: 48
+      color: '#0f1420', symbolColor: '#e8ecf6', height: 46
     } } : {}),
     icon: path.join(__dirname, 'assets', 'app-icon.ico'),
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false }
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
+  win.once('ready-to-show', () => { if (process.env.WHALE_HIDDEN !== '1') win.show(); });
   win.removeMenu();
   win.on('close', event => {
     if (!activeTranscriptions) return;
     event.preventDefault();
-    win.webContents.send('batch-close-blocked');
+    win.webContents.send('close-blocked');
   });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', event => event.preventDefault());
@@ -127,6 +137,7 @@ if (hasSingleInstanceLock) {
   app.whenReady().then(() => {
     createWindow();
     startAutomaticUpdates();
+    beginSetup();
   });
 }
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
@@ -136,40 +147,39 @@ ipcMain.handle('pick-audio', async () => {
     filters: [{ name: 'Audio and video', extensions: [...mediaExtensions] }] });
   return result.canceled ? [] : result.filePaths.map(p => ({ path: p, name: path.basename(p) }));
 });
-const mediaExtensions = new Set(['mp3','wav','m4a','aac','flac','ogg','opus','mp4','mov','mkv','webm','avi']);
+const mediaExtensions = new Set(['mp3','wav','m4a','aac','flac','ogg','opus','wma','aif','aiff','mp4','mov','mkv','webm','avi','mxf','m4v','mts']);
 const modes = new Set(['cheetah', 'dolphin', 'whale']);
 
-ipcMain.handle('set-window-theme', (_, light) => {
-  if (process.platform === 'win32' && win && !win.isDestroyed()) {
-    win.setTitleBarOverlay({ color: light ? '#f5f7f5' : '#181c1b',
-      symbolColor: light ? '#24342d' : '#e8eeeb', height: 48 });
-  }
+const colour = value => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+ipcMain.handle('set-window-theme', (_, { background, text }) => {
+  if (!colour(background) || !colour(text) || !win || win.isDestroyed()) return;
+  win.setBackgroundColor(background);
+  if (process.platform === 'win32') win.setTitleBarOverlay({ color: background, symbolColor: text, height: 46 });
 });
 
-function transcribeFile(file, options, progress) {
-  const root = app.getPath('userData');
+// ---- Engine -------------------------------------------------------------------------------------
+let current = null;     // { child, cancelled }
+
+function runEngine(args, onMessage = () => {}) {
   const engine = app.isPackaged
     ? path.join(process.resourcesPath, 'engine', 'whale-engine.exe')
     : path.join(__dirname, 'engine', '.venv', 'Scripts', 'python.exe');
-  const id = randomUUID();
-  const outdir = transcriptDirectory(id);
-  const args = app.isPackaged ? [] : [path.join(__dirname, 'engine', 'transcribe.py')];
-  args.push('--file', file, '--mode', options.mode, '--language', options.language, '--outdir', outdir);
-  if (options.speakers) args.push('--speakers', '--speaker-cache', path.join(root, 'speaker-models'),
-    '--speaker-count', String(options.speakerCount));
-
-  return new Promise((resolve, reject) => {
-    const child = spawn(engine, args, {
-      windowsHide: true, cwd: root,
-      env: { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' }
-    });
+  const env = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' };
+  const localModels = path.join(__dirname, 'models', 'hf');
+  if (development && fs.existsSync(localModels)) env.HF_HOME = localModels;
+  const root = app.getPath('userData');
+  fs.mkdirSync(root, { recursive: true });
+  const child = spawn(engine, [...(app.isPackaged ? [] : [path.join(__dirname, 'engine', 'transcribe.py')]), ...args],
+    { windowsHide: true, cwd: root, env });
+  const run = { child, cancelled: false };
+  run.finished = new Promise((resolve, reject) => {
     let pending = '', stderr = '', result;
     function consume(line) {
       if (!line.trim()) return;
       let message;
       try { message = JSON.parse(line); } catch { return; }
       if (message?.stage === 'done') result = message;
-      else if (message?.stage) progress(message);
+      else if (message?.stage) onMessage(message);
     }
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
@@ -182,86 +192,191 @@ function transcribeFile(file, options, progress) {
     child.once('error', reject);
     child.once('close', code => {
       consume(pending);
-      if (code !== 0) return reject(new Error(stderr.trim() || 'Transcription failed.'));
-      if (!Array.isArray(result?.chunks) || typeof result.text !== 'string') {
-        return reject(new Error('The engine did not return a valid transcript.'));
-      }
-      resolve({ ...result, id });
+      if (run.cancelled) return reject(Object.assign(new Error('Cancelled.'), { cancelled: true }));
+      if (code !== 0) return reject(new Error(stderr.trim().split('\n').at(-1) || 'Transcription failed.'));
+      resolve(result);
     });
+  });
+  return run;
+}
+
+// ---- First-run downloads ------------------------------------------------------------------------
+// The installer has everything except the models. They download here while the app is already usable:
+// a transcription only waits for the one speech model it needs, and works without the second model.
+const needs = { whale: 'large-v3', dolphin: 'large-v3', cheetah: 'large-v3-turbo' };
+const setup = { parts: null, card: true, queue: [], run: null, state: 'checking', error: '', progress: null };
+const waiting = new Set();      // transcriptions that wait for a download
+
+function sendSetup() {
+  const { parts, card, queue, state, error, progress } = setup;
+  if (win && !win.isDestroyed()) win.webContents.send('setup-status', { parts, card, queue, state, error, progress });
+  for (const check of [...waiting]) check();
+}
+
+async function readSetup() {
+  const { parts, card } = await runEngine(['--setup-status']).finished;
+  Object.assign(setup, { parts, card });
+}
+
+function startSetup(first) {
+  const wanted = [first, 'large-v3', setup.card && 'second'].filter(part => part && !setup.parts?.[part]?.ready);
+  const queue = [...new Set([...wanted, ...setup.queue.filter(part => !setup.parts?.[part]?.ready)])];
+  if (setup.run) {
+    if (queue[0] === setup.queue[0]) return sendSetup();
+    pauseSetup();                                   // what a waiting transcription needs goes first; the rest resumes later
+  }
+  Object.assign(setup, { queue, error: '', progress: null, state: queue.length ? 'downloading' : 'ready' });
+  if (!queue.length) return sendSetup();
+  const run = setup.run = runEngine(['--setup', ...queue], message => {
+    if (message.stage !== 'setup' || setup.run !== run) return;
+    if (message.ready) { setup.parts[message.part] = { ready: true, size: 0 }; setup.queue = setup.queue.filter(part => part !== message.part); setup.progress = null; }
+    else setup.progress = message;
+    sendSetup();
+  });
+  run.finished.then(() => { if (setup.run === run) Object.assign(setup, { run: null, state: 'ready', progress: null }); })
+    .catch(error => { if (setup.run === run) Object.assign(setup, { run: null, state: 'failed', error: error.message }); })
+    .finally(sendSetup);
+  sendSetup();
+}
+
+function pauseSetup() {
+  const run = setup.run;
+  if (!run) return;
+  setup.run = null; run.cancelled = true; run.child.kill();
+  Object.assign(setup, { state: 'paused', progress: null });
+}
+
+async function beginSetup() {
+  try { await readSetup(); } catch (error) {
+    Object.assign(setup, { state: 'failed', error: error.message });
+    return sendSetup();
+  }
+  startSetup();
+}
+
+ipcMain.handle('setup', async (_, action) => {
+  if (action === 'pause') { pauseSetup(); sendSetup(); }
+  else if (action === 'start') await (setup.parts ? startSetup() : beginSetup());
+  const { parts, card, queue, state, error, progress } = setup;
+  return { parts, card, queue, state, error, progress };
+});
+app.on('before-quit', pauseSetup);
+
+// Resolves when the speech model for this mode is on the PC. run.stop makes Cancel work while waiting.
+function speechModel(mode, run, report) {
+  const part = needs[mode];
+  if (setup.parts?.[part]?.ready) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    let requested = false;
+    const finish = (settle, value) => { waiting.delete(check); settle(value); };
+    const check = () => {
+      if (setup.parts?.[part]?.ready) return finish(resolve);
+      if (setup.parts && !requested) { requested = true; return startSetup(part); }
+      if (setup.state === 'failed') return finish(reject, new Error(setup.error));
+      if (setup.state === 'paused') return report({ stage: 'step', step: 'prepare', message: 'Waiting: the speech model download is paused' });
+      const p = setup.progress?.part === part ? setup.progress : null;
+      report({ stage: 'step', step: 'prepare', message: `Waiting for the speech model to download${p ? ` (${Math.floor(p.done / p.total * 100)}%)` : ''}` });
+    };
+    run.stop = () => finish(reject, Object.assign(new Error('Cancelled.'), { cancelled: true }));
+    waiting.add(check); check();
   });
 }
 
-ipcMain.handle('transcribe-batch', async (event, { jobs, mode, language, speakers, speakerCount = -1 }) => {
-  if (activeTranscriptions) throw new Error('A batch is already in progress.');
+function stopRun(run) {
+  if (!run || run.cancelled) return;
+  run.cancelled = true;
+  if (run.stop) return run.stop();
+  // The engine starts one helper per model; stop the whole tree so the graphics card is freed.
+  if (process.platform === 'win32') spawn('taskkill', ['/PID', String(run.child.pid), '/T', '/F'], { windowsHide: true });
+  else run.child.kill('SIGKILL');
+}
+
+ipcMain.handle('cancel-job', () => { stopRun(current); });
+
+ipcMain.handle('transcribe', async (event, { jobId, file, mode, people = 'one', language, speakers, speakerCount = -1, names = '' }) => {
+  if (current) throw new Error('A recording is already being transcribed.');
   if ((speakerCount !== -1 && (!Number.isInteger(speakerCount) || speakerCount < 2 || speakerCount > 10)) ||
-      !Array.isArray(jobs) || !jobs.length || !modes.has(mode) ||
-      !/^(auto|[a-z]{2})$/.test(language) || jobs.some(job =>
-        !Number.isSafeInteger(job?.id) || typeof job.path !== 'string' || !path.isAbsolute(job.path))) {
+      !Number.isSafeInteger(jobId) || !modes.has(mode) || !['one', 'several'].includes(people) || !/^(auto|[a-z]{2,3})$/.test(language) ||
+      typeof names !== 'string' || names.length > 4000 || typeof file !== 'string' || !path.isAbsolute(file)) {
     throw new Error('Invalid transcription request.');
   }
-
-  function send(message) {
-    if (!event.sender.isDestroyed()) event.sender.send('batch-event', message);
-  }
-
+  const stat = await fs.promises.stat(file).catch(() => null);
+  if (!stat?.isFile()) throw new Error('This recording is no longer there.');
+  if (!mediaExtensions.has(path.extname(file).slice(1).toLowerCase())) throw new Error('Choose a supported audio or video file.');
+  const id = randomUUID(), directory = transcriptDirectory(id);
+  const args = ['--file', file, '--mode', mode, '--people', people, '--language', language, '--outdir', directory, '--player'];
+  if (names.trim()) args.push('--names', names.trim());
+  if (speakers) args.push('--speakers', '--speaker-cache', path.join(app.getPath('userData'), 'speaker-models'), '--speaker-count', String(speakerCount));
   activeTranscriptions++;
   try {
-    for (const job of jobs) {
-      if (event.sender.isDestroyed()) break;
-      const deliver = message => send({ ...message, id: job.id });
-      deliver({ stage: 'loading', message: 'Opening recording' });
-      try {
-        const stat = await fs.promises.stat(job.path);
-        if (!stat.isFile() || !mediaExtensions.has(path.extname(job.path).slice(1).toLowerCase())) {
-          throw new Error('Choose a supported audio or video file.');
-        }
-        const result = await transcribeFile(job.path, { mode, language, speakers, speakerCount }, deliver);
-        result.created = Date.now();
-        result.sourceFolder = path.basename(path.dirname(job.path));
-        try {
-          await fs.promises.writeFile(path.join(transcriptDirectory(result.id), 'result.json'), JSON.stringify(result), { flag: 'wx' });
-          await fs.promises.writeFile(path.join(transcriptDirectory(result.id), 'summary.json'),
-            JSON.stringify({ id: result.id, name: path.basename(job.path), created: result.created, sourceFolder: result.sourceFolder }), { flag: 'wx' });
-        } catch (error) {
-          result.warning = [result.warning, 'Could not save this transcript to history: ' + error.message].filter(Boolean).join(' ');
-        }
-        deliver({ stage: 'result', result });
-      } catch (error) {
-        deliver({ stage: 'failed', message: error.code === 'ENOENT'
-          ? 'The recording or transcription engine is missing.' : error.message });
-      }
-    }
+    const report = message => { if (!event.sender.isDestroyed()) event.sender.send('job-event', { ...message, jobId }); };
+    current = { cancelled: false };
+    await speechModel(mode, current, report);
+    current = runEngine(args, report);
+    const result = await current.finished;
+    if (!Array.isArray(result?.chunks) || typeof result.text !== 'string') throw new Error('The engine did not return a valid transcript.');
+    Object.assign(result, { id, created: Date.now(), source: file, sourceFolder: path.basename(path.dirname(file)), names });
+    const summary = { id, name: path.basename(file), created: result.created, sourceFolder: result.sourceFolder, duration: result.duration,
+      language: result.language, mode, people };
+    await fs.promises.mkdir(directory, { recursive: true });
+    await fs.promises.writeFile(path.join(directory, 'result.json'), JSON.stringify(result), { flag: 'wx' });
+    await fs.promises.writeFile(path.join(directory, 'summary.json'), JSON.stringify(summary), { flag: 'wx' });
+    return summary;
+  } catch (error) {
+    // Only this run's own new folder, which holds no finished transcript.
+    await fs.promises.rm(directory, { recursive: true, force: true }).catch(() => {});
+    if (error.cancelled) return { cancelled: true };
+    throw error;
   } finally {
-    activeTranscriptions--;
+    current = null; activeTranscriptions--;
     restartToInstallUpdateWhenIdle();
   }
 });
 
-ipcMain.handle('export-transcript', async (_, { name, txt, srt }) => {
-  if (typeof name !== 'string' || [txt, srt].some(value => value !== null && typeof value !== 'string') ||
-      (txt === null && srt === null)) throw new Error('Choose an export format.');
+// ---- Names lists --------------------------------------------------------------------------------
+const namesFile = () => path.join(app.getPath('userData'), 'names.json');
+ipcMain.handle('get-names', async () => {
+  try {
+    const lists = JSON.parse(await fs.promises.readFile(namesFile(), 'utf8'));
+    return Array.isArray(lists) ? lists : [];
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+});
+ipcMain.handle('save-names', async (_, lists) => {
+  if (!Array.isArray(lists) || lists.length > 500 || lists.some(list => typeof list?.id !== 'string' || typeof list.name !== 'string' ||
+      list.name.length > 80 || !Array.isArray(list.terms) || list.terms.length > 300 || list.terms.some(t => typeof t !== 'string' || t.length > 80))) {
+    throw new Error('Invalid names list.');
+  }
+  await writeAtomically(namesFile(), JSON.stringify(lists.map(({ id, name, terms }) => ({ id, name, terms })), null, 1));
+});
+
+// ---- Export -------------------------------------------------------------------------------------
+const exportTypes = { txt: 'Transcript', srt: 'Subtitles', json: 'Word timings' };
+ipcMain.handle('export-files', async (_, { name, files }) => {
+  if (typeof name !== 'string' || !Array.isArray(files) || !files.length ||
+      files.some(file => !Object.hasOwn(exportTypes, file?.type) || typeof file.content !== 'string')) throw new Error('Choose an export format.');
   let base = path.parse(path.basename(name)).name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
     .slice(0, 100).replace(/[. ]+$/, '') || 'Transcript';
   if (/^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(base)) base = '_' + base;
-  if (txt !== null && srt !== null) {
-    const folder = await dialog.showOpenDialog(win, { title: 'Choose an export folder', properties: ['openDirectory', 'createDirectory'] });
-    if (folder.canceled) return false;
-    const destination = await fs.promises.mkdtemp(path.join(folder.filePaths[0], base + '-'));
-    try {
-      await fs.promises.writeFile(path.join(destination, 'Transcript.txt'), txt);
-      await fs.promises.writeFile(path.join(destination, 'Subtitles.srt'), srt);
-    } catch (error) {
-      await fs.promises.rm(destination, { recursive: true, force: true }).catch(() => {});
-      throw error;
-    }
-    return true;
+  if (files.length === 1) {
+    const { type, content } = files[0];
+    const save = await dialog.showSaveDialog(win, { defaultPath: `${base}.${type}`, filters: [{ name: exportTypes[type], extensions: [type] }] });
+    if (save.canceled) return null;
+    await writeAtomically(save.filePath, content);
+    return save.filePath;
   }
-  const extension = txt === null ? 'srt' : 'txt';
-  const save = await dialog.showSaveDialog(win, { defaultPath: base + '.' + extension,
-    filters: [{ name: extension === 'txt' ? 'Transcript' : 'Subtitles', extensions: [extension] }] });
-  if (save.canceled) return false;
-  await writeAtomically(save.filePath, txt ?? srt);
-  return true;
+  const folder = await dialog.showOpenDialog(win, { title: 'Choose where to save the files', properties: ['openDirectory', 'createDirectory'] });
+  if (folder.canceled) return null;
+  const free = async n => {                    // never overwrite an earlier export
+    const stem = path.join(folder.filePaths[0], n ? `${base} (${n})` : base);
+    for (const file of files) if (await fs.promises.stat(`${stem}.${file.type}`).catch(() => null)) return free(n + 1);
+    return stem;
+  };
+  const stem = await free(0);
+  for (const file of files) await fs.promises.writeFile(`${stem}.${file.type}`, file.content, { flag: 'wx' });
+  return stem;
 });
 
 function transcriptDirectory(id) {
@@ -271,47 +386,59 @@ function transcriptDirectory(id) {
   return path.join(app.getPath('userData'), 'transcripts', id);
 }
 
+const ownRoot = () => path.join(app.getPath('userData'), 'transcripts');
+
+// The folder that holds the original result: ours, or the installed app's (read-only).
+async function sourceDirectory(id) {
+  const own = transcriptDirectory(id);
+  for (const directory of [own, ...olderRoots.map(root => path.join(root, id))]) {
+    if (await fs.promises.stat(path.join(directory, 'result.json')).catch(() => null)) return directory;
+  }
+  return own;
+}
+
 ipcMain.handle('list-transcripts', async () => {
-  const root = path.join(app.getPath('userData'), 'transcripts');
-  let entries;
-  try {
-    entries = await fs.promises.readdir(root, { withFileTypes: true });
-  } catch (error) {
-    if (error.code === 'ENOENT') return [];
-    throw error;
-  }
-  const results = [];
-  const legacy = new Map();
-  for (const entry of entries) {
-    const extension = path.extname(entry.name).toLowerCase();
-    if (!entry.isFile() || !['.txt', '.srt'].includes(extension)) continue;
-    const base = path.parse(entry.name).name;
-    if (!legacy.has(base)) legacy.set(base, {});
-    legacy.get(base)[extension] = path.join(root, entry.name);
-  }
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
+  const results = new Map(), legacy = new Map();
+  for (const root of [ownRoot(), ...olderRoots]) {
+    let entries;
     try {
-      const summary = JSON.parse(await fs.promises.readFile(
-        path.join(transcriptDirectory(entry.name), 'summary.json'), 'utf8'));
-      if (summary.id === entry.name && typeof summary.name === 'string') results.push(summary);
+      entries = await fs.promises.readdir(root, { withFileTypes: true });
     } catch (error) {
-      console.warn('Could not load transcript summary:', error.message);
+      if (error.code === 'ENOENT') continue;
+      throw error;
+    }
+    for (const entry of entries) {
+      const extension = path.extname(entry.name).toLowerCase();
+      if (entry.isFile() && ['.txt', '.srt'].includes(extension)) {
+        const base = path.parse(entry.name).name;
+        if (!legacy.has(base)) legacy.set(base, {});
+        legacy.get(base)[extension] ??= path.join(root, entry.name);
+        continue;
+      }
+      if (!entry.isDirectory() || results.has(entry.name)) continue;
+      try {
+        const summary = JSON.parse(await fs.promises.readFile(path.join(root, entry.name, 'summary.json'), 'utf8'));
+        if (summary.id === entry.name && typeof summary.name === 'string') {
+          const edited = await fs.promises.stat(path.join(ownRoot(), entry.name, 'edits.json')).catch(() => null);
+          results.set(entry.name, { ...summary, edited: Boolean(edited) });
+        }
+      } catch (error) {
+        if (error.code !== 'ENOENT') console.warn('Could not load transcript summary:', error.message);
+      }
     }
   }
-  const storedIds = new Set(results.map(result => result.id));
   for (const [base, sources] of legacy) {
     try {
       const id = createHash('sha256').update('legacy:' + base).digest('hex').slice(0, 32)
         .replace(/^(........)(....)(....)(....)(............)$/, '$1-$2-$3-$4-$5');
-      if (storedIds.has(id)) continue;
+      if (results.has(id)) continue;
       const imported = await importLegacyTranscript(id, base, sources);
-      if (imported) results.push(imported);
+      if (imported) results.set(id, imported);
     } catch (error) {
       console.warn('Could not import an earlier transcript:', error.message);
     }
   }
-  return results.sort((a, b) => b.created - a.created);
+  return [...results.values()].sort((a, b) => b.created - a.created);
 });
 
 async function importLegacyTranscript(id, name, sources) {
@@ -342,27 +469,60 @@ async function importLegacyTranscript(id, name, sources) {
   return summary;
 }
 
+const readJson = async file => JSON.parse(await fs.promises.readFile(file, 'utf8'));
+const optional = promise => promise.catch(error => { if (error.code === 'ENOENT') return null; throw error; });
+
 ipcMain.handle('read-transcript', async (_, id) => {
-  const directory = transcriptDirectory(id);
-  const result = JSON.parse(await fs.promises.readFile(path.join(directory, 'result.json'), 'utf8'));
+  const source = await sourceDirectory(id), own = transcriptDirectory(id);
+  const result = await readJson(path.join(source, 'result.json'));
   try {
-    result.labels = JSON.parse(await fs.promises.readFile(path.join(directory, 'labels.json'), 'utf8'));
-  } catch (error) {
-    if (error.code !== 'ENOENT') result.warning = [result.warning, 'Saved speaker labels could not be loaded.'].filter(Boolean).join(' ');
-  }
-  return result;
+    const labels = await optional(readJson(path.join(source, 'labels.json')));
+    if (Array.isArray(labels?.speakers) && labels.speakers.length === result.chunks.length) {
+      const names = new Map(Array.isArray(labels.names) ? labels.names : []);
+      result.chunks.forEach((chunk, i) => { chunk.speaker = names.get(labels.speakers[i]) || labels.speakers[i]; });
+    }
+  } catch { result.warning = [result.warning, 'Saved speaker labels could not be loaded.'].filter(Boolean).join(' '); }
+  let edits = null;
+  try { edits = await optional(readJson(path.join(own, 'edits.json'))); }
+  catch { result.warning = [result.warning, 'Your saved edits could not be read, so this is the original version.'].filter(Boolean).join(' '); }
+  return { ...result, id, edits, player: await playerFor(id, source) };
 });
 
-ipcMain.handle('save-speaker-labels', async (_, { id, labels }) => {
-  const directory = transcriptDirectory(id);
-  const result = JSON.parse(await fs.promises.readFile(path.join(directory, 'result.json'), 'utf8'));
-  if (!Array.isArray(labels?.speakers) || labels.speakers.length !== result.chunks.length ||
-      labels.speakers.some(speaker => speaker !== null && (typeof speaker !== 'string' || speaker.length > 80)) ||
-      !Array.isArray(labels.names) || labels.names.some(pair =>
-        !Array.isArray(pair) || pair.length !== 2 || pair.some(value => typeof value !== 'string' || value.length > 80))) {
-    throw new Error('Invalid speaker labels.');
+async function playerFor(id, source) {
+  for (const directory of new Set([transcriptDirectory(id), source])) {
+    const audio = path.join(directory, 'audio.webm');
+    if (!await fs.promises.stat(audio).catch(() => null)) continue;
+    return { url: pathToFileURL(audio).href, waveform: await readJson(path.join(directory, 'waveform.json')).catch(() => null) };
   }
-  await writeAtomically(path.join(directory, 'labels.json'), JSON.stringify(labels));
+  return null;
+}
+
+// Older transcripts have no playback file: make one from the recording the user points to.
+ipcMain.handle('link-recording', async (_, id) => {
+  const source = await sourceDirectory(id), directory = transcriptDirectory(id);
+  const pick = await dialog.showOpenDialog(win, { title: 'Find the recording for this transcript', properties: ['openFile'],
+    filters: [{ name: 'Audio and video', extensions: [...mediaExtensions] }] });
+  if (pick.canceled) return null;
+  await fs.promises.mkdir(directory, { recursive: true });
+  await runEngine(['--file', pick.filePaths[0], '--outdir', directory, '--player-only']).finished;
+  return playerFor(id, source);
+});
+
+ipcMain.handle('save-edits', async (_, { id, lines }) => {
+  const time = n => typeof n === 'number' && Number.isFinite(n);
+  if (!Array.isArray(lines) || lines.length > 100000 || lines.some(line => !time(line?.start) || !time(line.end) ||
+      !(line.speaker === null || (typeof line.speaker === 'string' && line.speaker.length <= 80)) || !Array.isArray(line.words) ||
+      line.words.some(w => typeof w?.t !== 'string' || !time(w.s) || !time(w.e)))) throw new Error('Invalid edits.');
+  const directory = transcriptDirectory(id);
+  await fs.promises.mkdir(directory, { recursive: true });
+  await writeAtomically(path.join(directory, 'edits.json'), JSON.stringify({ version: 2, saved: Date.now(), lines }));
+});
+
+// Going back to the original keeps the edited version next to it.
+ipcMain.handle('restore-original', async (_, id) => {
+  const directory = transcriptDirectory(id);
+  await fs.promises.rename(path.join(directory, 'edits.json'), path.join(directory, `edits-${Date.now()}.json`))
+    .catch(error => { if (error.code !== 'ENOENT') throw error; });
 });
 
 async function writeAtomically(destination, contents) {

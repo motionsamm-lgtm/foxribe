@@ -155,3 +155,24 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# whale-v2: private or heavy local files
+engine/.venv/
+models/
+testdata/
+bench-results/private/
+*.wav
+*.log
+logs/
+userdata-test/
+shots/
+runtime_path.txt
+assets/app-icon.ico
+__pycache__/
+build/
+release/
+release-test/
+
+# Private notes and benchmark results stay on this PC
+MORNING.md
+bench-results/

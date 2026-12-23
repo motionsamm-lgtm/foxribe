@@ -34,27 +34,10 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r engine/requirements.txt pyinstaller==6.22.3 nvidia-cublas-cu12 "nvidia-cudnn-cu12>=9,<10"
-          python -m PyInstaller --noconfirm --clean --onedir --console `
-            --name whale-engine `
-            --distpath engine/dist `
-            --workpath build/pyinstaller `
-            --specpath build/pyinstaller `
-            --collect-all faster_whisper `
-            --collect-all ctranslate2 `
-            --collect-all av `
-            --collect-all tokenizers `
-            --collect-all huggingface_hub `
-            --collect-all onnxruntime `
-            --collect-all sherpa_onnx `
-            --collect-all nvidia.cublas `
-            --collect-all nvidia.cudnn `
-            engine/transcribe.py
-          if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed.' }
-          engine/dist/whale-engine/whale-engine.exe --check
-          if ($LASTEXITCODE -ne 0) { throw 'Bundled engine smoke check failed.' }
-          engine/dist/whale-engine/whale-engine.exe --check-speakers
-          if ($LASTEXITCODE -ne 0) { throw 'Bundled speaker engine smoke check failed.' }
+          python -m pip install -r engine/requirements.txt -c engine/constraints.txt pyinstaller==6.22.3
+          if ($LASTEXITCODE -ne 0) { throw 'Installing the engine packages failed.' }
+          python scripts/build_engine.py
+          if ($LASTEXITCODE -ne 0) { throw 'Building or checking the engine failed.' }
 
       - name: Install Node dependencies
         shell: pwsh
@@ -76,7 +59,14 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not set the build version.' }
 
       - name: Build installer
-        run: npm run dist:win
+        shell: pwsh
+        run: |
+          node bench/test_model.js
+          if ($LASTEXITCODE -ne 0) { throw 'The transcript model test failed.' }
+          npm run dist:win
+          if ($LASTEXITCODE -ne 0) { throw 'Building the installer failed.' }
+          $installer = Get-ChildItem release -Filter 'Whale-Local-Setup-*-x64.exe' | Select-Object -First 1
+          if (-not $installer -or $installer.Length -ge 2GB) { throw 'The installer is missing or 2 GB or larger, which GitHub does not accept.' }
 
       - name: Upload installer artifact
         uses: actions/upload-artifact@v4

@@ -1,0 +1,37 @@
+/* Each theme is one block of colours. "Follow Windows" uses Midnight or Paper. Contrast is checked by bench/check_themes.js. */
+[data-theme="midnight"] {
+  color-scheme: dark;
+  --side: #0b0f19; --canvas: #10151f; --surface: #171e2b; --raised: #212a3a; --line: #2a3548;
+  --text: #e9edf6; --muted: #98a5bb; --accent: #8fb3ff; --on-accent: #0b1530; --wave: #3a4760;
+  --doubt: #f0b35e; --now: #2b3f6b; --hit: #5c4a1e; --hit-now: #f0b35e; --danger: #ff9b94;
+}
+[data-theme="paper"] {
+  color-scheme: light;
+  --side: #efe8dc; --canvas: #faf6ee; --surface: #fffdf8; --raised: #e9e0d1; --line: #dbcfbb;
+  --text: #2d261d; --muted: #6b5f4e; --accent: #9a3b1e; --on-accent: #fffaf2; --wave: #cbbda5;
+  --doubt: #a85f00; --now: #f5d9b8; --hit: #f3e3a4; --hit-now: #e0a53a; --danger: #a8281b;
+}
+[data-theme="deepsea"] {
+  color-scheme: dark;
+  --side: #04191f; --canvas: #07222a; --surface: #0c2d37; --raised: #133d49; --line: #1b4a57;
+  --text: #e0f3f3; --muted: #8fb8bd; --accent: #4fd6c6; --on-accent: #02211f; --wave: #22596a;
+  --doubt: #ffbf70; --now: #0f5560; --hit: #4f4a23; --hit-now: #ffbf70; --danger: #ffa394;
+}
+[data-theme="ember"] {
+  color-scheme: dark;
+  --side: #170e0b; --canvas: #1f1410; --surface: #2a1c16; --raised: #3a271e; --line: #493226;
+  --text: #f7e9df; --muted: #bfa292; --accent: #ff8d57; --on-accent: #2a0f03; --wave: #5e4032;
+  --doubt: #ffd166; --now: #66331d; --hit: #574619; --hit-now: #ffd166; --danger: #ff9d9d;
+}
+[data-theme="mono"] {
+  color-scheme: dark;
+  --side: #000000; --canvas: #0a0a0a; --surface: #161616; --raised: #262626; --line: #333333;
+  --text: #f5f5f5; --muted: #a3a3a3; --accent: #ffffff; --on-accent: #000000; --wave: #474747;
+  --doubt: #d4d4d4; --now: #444444; --hit: #3b3b3b; --hit-now: #e5e5e5; --danger: #ffb3b3;
+}
+[data-theme="violet"] {
+  color-scheme: dark;
+  --side: #120c1f; --canvas: #191129; --surface: #231937; --raised: #32244d; --line: #3d2e5b;
+  --text: #f0eafb; --muted: #ae9fca; --accent: #c4a0ff; --on-accent: #1e0b3d; --wave: #4b3a70;
+  --doubt: #ffc27a; --now: #4d3487; --hit: #54431f; --hit-now: #ffc27a; --danger: #ff9fb0;
+}
