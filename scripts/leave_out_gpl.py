@@ -1,6 +1,6 @@
 """Takes the x264 and x265 video encoders (GPL) out of the bundled FFmpeg.
 
-Whale Local only reads recordings and writes sound, so nothing ever calls them. FFmpeg still wants files with these names when it
+Foxribe only reads recordings and writes sound, so nothing ever calls them. FFmpeg still wants files with these names when it
 starts; it gets empty stand-ins in which every function answers "not available". The rest of this FFmpeg build is LGPL.
   <python with ziglang and pefile> scripts/leave_out_gpl.py <folder of av.libs>"""
 import subprocess, sys, tempfile
@@ -21,7 +21,7 @@ def leave_out(folder):
     with tempfile.TemporaryDirectory() as temp:
         for name, functions in wanted.items():
             source = Path(temp) / 'stand_in.c'
-            source.write_text('/* Stand-in made by Whale Local. Contains no x264 or x265 code. */\n' + '\n'.join(
+            source.write_text('/* Stand-in made by Foxribe. Contains no x264 or x265 code. */\n' + '\n'.join(
                 f'__declspec(dllexport) {"char x264_levels[8192] = {0};" if f == "x264_levels" else f"long long {f}(void) {{ return 0; }}" if "open" in f or "api_get" in f else f"long long {f}(void) {{ return -1; }}"}'
                 for f in sorted(functions)) + '\n', encoding='ascii')
             made = Path(temp) / name

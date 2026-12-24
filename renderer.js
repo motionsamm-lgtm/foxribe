@@ -4,7 +4,8 @@ const $ = id => document.getElementById(id);
 const element = (tag, text, className) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (className) n.className = className; return n; };
 const icon = name => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', '#i-' + name); s.append(u); return s; };
 // Settings live in settings.json next to the transcripts. Up to 0.2 they were in the browser storage, which is read once and left alone.
-const settings = api.settings || Object.fromEntries(Object.keys(localStorage).flatMap(key => { try { return [[key, JSON.parse(localStorage.getItem(key))]]; } catch { return []; } }));
+// What the preload hands over is read-only, so the page works on its own copy.
+const settings = api.settings ? structuredClone(api.settings) : Object.fromEntries(Object.keys(localStorage).flatMap(key => { try { return [[key, JSON.parse(localStorage.getItem(key))]]; } catch { return []; } }));
 const saveSettings = () => api.saveSettings(settings).catch(() => {});
 const store = { get: (key, fallback) => settings[key] ?? fallback, set: (key, value) => { if (JSON.stringify(settings[key]) === JSON.stringify(value)) return; settings[key] = value; saveSettings(); } };
 if (!api.settings) saveSettings();
@@ -143,7 +144,7 @@ async function showStorage(action) {
   const { root, moved, problem, backups } = await api.storage(action);
   $('dataFolder').textContent = root; $('backupFolder').textContent = backups;
   $('storageNotice').hidden = !problem;
-  if (problem) $('storageNotice').textContent = `Your transcripts could not be moved to their permanent folder yet: ${problem} They are safe and still in the old folder. Whale Local tries again at the next start.`;
+  if (problem) $('storageNotice').textContent = `Your transcripts could not be moved to their permanent folder yet: ${problem} They are safe and still in the old folder. Foxribe tries again at the next start.`;
   else if (moved && !action) toast('Your transcripts now live in a permanent folder. The old copy is still there.');
 }
 $('openData').onclick = () => showStorage('data'); $('openBackups').onclick = () => showStorage('backups');
@@ -182,7 +183,7 @@ function drawSetup(status) {
   for (const id of ['setupBar', 'setupText', 'setupAction']) $(id).hidden = box.dataset.state === 'card' || (id === 'setupBar' && state === 'ask');
   if (box.dataset.state === 'card' || box.hidden) return;
   const left = (queue || []).filter(p => parts?.[p] && !parts[p].ready), size = left.reduce((n, p) => n + parts[p].size - (parts[p].held || 0), 0), room = left.reduce((n, p) => n + (parts[p].room || 0), 0);
-  $('setupTitle').textContent = { ask: `Whale Local needs ${gb(size)} GB of speech models`, failed: 'The download stopped', paused: 'Download paused' }[state] || (ready ? 'Downloading the second model' : 'Getting Whale Local ready');
+  $('setupTitle').textContent = { ask: `Foxribe needs ${gb(size)} GB of speech models`, failed: 'The download stopped', paused: 'Download paused' }[state] || (ready ? 'Downloading the second model' : 'Getting Foxribe ready');
   $('setupAction').textContent = { ask: 'Download', failed: 'Try again', paused: 'Resume' }[state] || 'Pause'; $('setupAction').classList.toggle('primary', state === 'ask');
   $('setupAction').onclick = () => api.setup(state === 'downloading' ? 'pause' : 'start').then(drawSetup);
   const usable = ready ? ' You can already transcribe. Until this is done, Best works with one model and does not double-check.' : ' You can add files now; they start as soon as the speech model is here.';

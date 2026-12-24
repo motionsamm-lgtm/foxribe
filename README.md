@@ -1,4 +1,4 @@
-<h1 align="center">Whale Local</h1>
+<h1 align="center"><img src="docs/images/banner.png" alt="Foxribe: fast, accurate transcription on your own PC" width="800"></h1>
 <p align="center">Transcription for Windows that stays on your PC.<br>It listens twice, marks the words it is not sure of, and can cut the retakes out of a recording.</p>
 <p align="center"><a href="https://github.com/motionsamm-lgtm/whale-local-transcriber/releases/latest"><b>Download for Windows</b></a> · <a href="CHANGELOG.md">What's new</a> · <a href="https://github.com/motionsamm-lgtm/whale-local-transcriber/issues/new/choose">Report a problem</a></p>
 
@@ -13,9 +13,9 @@
 
 ## Install
 
-1. Download `Whale-Local-Setup-…-x64.exe` from the [latest release](https://github.com/motionsamm-lgtm/whale-local-transcriber/releases/latest) and open it.
+1. Download `Foxribe-Setup-…-x64.exe` from the [latest release](https://github.com/motionsamm-lgtm/whale-local-transcriber/releases/latest) and open it.
 2. Windows says **"Windows protected your PC"**, unknown publisher. That is because the installer is not signed; a certificate costs money every year. Choose **More info**, then **Run anyway**. You can [check the file](#is-the-installer-safe) first.
-3. Open Whale Local and press **Download**. Drop a recording in. It starts as soon as the first model is there, and the second one comes while you work.
+3. Open Foxribe and press **Download**. Drop a recording in. It starts as soon as the first model is there, and the second one comes while you work.
 
 Updates install themselves when nothing is being transcribed.
 
@@ -54,11 +54,11 @@ Tick what should go and press **Play the trimmed version** to hear the result. T
 
 ![Claude in the settings](docs/images/claude.png)
 
-1. In Whale Local: **Settings, Claude**. Turn it on and press **Connect** for Claude Code or the Claude desktop app. Your Claude settings are backed up first and other connections stay.
+1. In Foxribe: **Settings, Claude**. Turn it on and press **Connect** for Claude Code or the Claude desktop app. Your Claude settings are backed up first and other connections stay.
 2. Start a new Claude Code session, or quit the Claude app completely and open it again.
-3. For Claude Code there is also a plugin that teaches it how to work with Whale Local:
+3. For Claude Code there is also a plugin that teaches it how to work with Foxribe:
    ```
-   /plugin install whale-local --marketplace motionsamm-lgtm/whale-local-transcriber
+   /plugin install foxribe --marketplace motionsamm-lgtm/whale-local-transcriber
    ```
 
 Then ask, for example:
@@ -100,7 +100,7 @@ What it does not do well:
 
 **Is it really free?** Yes, and the code is open, under the MIT licence.
 
-<a id="is-the-installer-safe"></a>**Is the installer safe?** It is built by GitHub from the code on this page, and every release has a checksum. In PowerShell, `Get-FileHash .\Whale-Local-Setup-0.3.0-x64.exe` must show the same code as the `.sha256` file of that release.
+<a id="is-the-installer-safe"></a>**Is the installer safe?** It is built by GitHub from the code on this page, and every release has a checksum. In PowerShell, `Get-FileHash .\Foxribe-Setup-0.3.1-x64.exe` must show the same code as the `.sha256` file of that release.
 
 **The download stopped.** It goes on by itself when the internet is back, also after a restart. It never starts over.
 
@@ -108,7 +108,7 @@ What it does not do well:
 
 **I have an NVIDIA card but it uses the processor.** Install the newest NVIDIA driver and restart.
 
-**Where did Whale, Dolphin and Cheetah go?** They are now called Best, Balanced and Fast.
+**Was this called Whale Local?** Yes, until version 0.3.0. It is the same app: updating keeps your transcripts, models and Claude connection. Only the folders with your data keep the old name. The modes Whale, Dolphin and Cheetah are now Best, Balanced and Fast.
 
 **How do I remove everything?** Uninstall it in Windows. To free the space of the models too, delete the folders `Models` and `Second` in `%LOCALAPPDATA%\WhaleLocal`. Your transcripts and their backups stay, until you delete them yourself.
 

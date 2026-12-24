@@ -19,7 +19,7 @@ module.exports = app => {
         const names = (await fs.promises.readdir(item, { withFileTypes: true })).filter(e => e.isFile() && known(e.name)).map(e => path.join(item, e.name));
         if (!names.length) fail(`There are no audio or video files directly in ${item}`);
         out.push(...names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true })));
-      } else if (known(item)) out.push(item); else fail(`Whale Local cannot open this kind of file: ${item}`);
+      } else if (known(item)) out.push(item); else fail(`Foxribe cannot open this kind of file: ${item}`);
     }
     return [...new Set(out)];
   }

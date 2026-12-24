@@ -1,9 +1,9 @@
 {
   "name": "whale-local-transcriber",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Transcription that stays on your PC",
-  "author": "Whale Local",
+  "author": "Foxribe",
   "main": "main.js",
   "dependencies": {
     "electron-updater": "6.8.12"
@@ -18,7 +18,7 @@
   },
   "build": {
     "appId": "com.whalelocal.transcriber",
-    "productName": "Whale Local",
+    "productName": "Foxribe",
     "asar": true,
     "publish": [
       {
@@ -42,7 +42,7 @@
       "package.json",
       "assets/app-icon.ico",
       "assets/app-icon.ico.base64",
-      "assets/app-icon.svg",
+      "assets/app-icon-small.svg",
       "scripts/prepare-icon.js"
     ],
     "extraResources": [
@@ -75,7 +75,7 @@
           ]
         }
       ],
-      "artifactName": "Whale-Local-Setup-${version}-x64.${ext}"
+      "artifactName": "Foxribe-Setup-${version}-x64.${ext}"
     },
     "nsis": {
       "oneClick": false,
@@ -83,7 +83,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Whale Local"
+      "shortcutName": "Foxribe",
+      "include": "scripts/installer.nsh"
     }
   }
 }

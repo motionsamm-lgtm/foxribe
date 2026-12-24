@@ -105,7 +105,7 @@ function tools(source) {
       const kept = Object.entries(await source.picks(id)).filter(([key]) => spots.has(key));      // forget spots that are gone
       await source.savePicks(id, { ...Object.fromEntries(kept), ...picks }); source.changed(id, count);
     }
-    return `${count} ${count === 1 ? 'suggestion' : 'suggestions'} saved. The transcript itself did not change: the user accepts or refuses each one in Whale Local.` +
+    return `${count} ${count === 1 ? 'suggestion' : 'suggestions'} saved. The transcript itself did not change: the user accepts or refuses each one in Foxribe.` +
       (refused.length ? `\nNot saved (${refused.length}):\n${refused.slice(0, 50).join('\n')}` : '');
   };
   return {
@@ -135,11 +135,11 @@ function tools(source) {
       if (typeof speakers !== 'boolean' && !(Number.isInteger(speakers) && speakers >= 2 && speakers <= 10)) fail('"speakers" is true, false, or how many there are, 2 to 10.');
       if (names !== undefined && !(typeof names === 'string' && names.length <= 80) && !(Array.isArray(names) && names.length <= 300 && names.every(n => typeof n === 'string' && n.length <= 80) && names.join(', ').length <= 4000)) fail('"names" is the name of a saved list, or a list of names.');
       const jobs = await source.transcribe(paths, { people, language, mode: quality, speakers: speakers !== false, speakerCount: typeof speakers === 'number' ? speakers : -1 }, names);
-      return `${jobs.length} ${jobs.length === 1 ? 'recording is' : 'recordings are'} in the queue of Whale Local. They run in the background, one after the other. Follow them with "jobs".\n` + jobs.map(j => `${j.key}  ${j.name}`).join('\n');
+      return `${jobs.length} ${jobs.length === 1 ? 'recording is' : 'recordings are'} in the queue of Foxribe. They run in the background, one after the other. Follow them with "jobs".\n` + jobs.map(j => `${j.key}  ${j.name}`).join('\n');
     },
     async jobs(args) {
       only(args, ['job', 'wait'], 'The request'); number(args.wait, 'wait', 0, 50);
-      const all = source.jobs().filter(j => args.job === undefined || j.key === args.job); if (!all.length) return args.job === undefined ? 'Nothing was started yet since Whale Local was opened.' : 'There is no job with this key.';
+      const all = source.jobs().filter(j => args.job === undefined || j.key === args.job); if (!all.length) return args.job === undefined ? 'Nothing was started yet since Foxribe was opened.' : 'There is no job with this key.';
       await source.settled(all, args.wait || 0);
       const line = j => `${j.key}  ${j.name}: ` + ({ waiting: 'waiting', cancelled: 'cancelled', failed: 'failed. ' + j.error,
         running: [j.step, j.message].filter(Boolean).join(', ') + (j.done ? ` ${Math.round(j.done * 100)}%` : ''), done: j.kind === 'trim' ? (all.length > 1 ? 'done, ask for this job to see the result' : 'done') : `done, transcript ${j.id}` })[j.state] + (j.result && all.length === 1 ? '\n' + trimmed(j.result, j.state) : '');
@@ -212,11 +212,11 @@ function serve(source, file) {
       try {
         const request = JSON.parse(text.slice(0, text.indexOf('\n')));
         if (!allowed(request?.key)) return socket.destroy();
-        if (!Object.hasOwn(run, request.tool)) fail('Whale Local does not have that action.');
+        if (!Object.hasOwn(run, request.tool)) fail('Foxribe does not have that action.');
         reply = { text: await run[request.tool](request.args ?? {}) };
       } catch (error) {
         if (!error.forClaude) console.warn('Claude access:', error.message);
-        reply = { error: error.forClaude ? error.message : 'Whale Local could not do that.' };
+        reply = { error: error.forClaude ? error.message : 'Foxribe could not do that.' };
       }
       socket.end(JSON.stringify(reply) + '\n');
     });

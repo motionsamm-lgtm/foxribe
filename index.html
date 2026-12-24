@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <!-- Nothing leaves this PC: only the app's own files and local playback audio may load. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; media-src 'self' file: blob:">
-  <title>Whale Local</title>
+  <title>Foxribe</title>
   <link rel="stylesheet" href="themes.css">
   <link rel="stylesheet" href="styles.css">
   <script src="ui/model.js" defer></script>
@@ -14,7 +14,7 @@
   <script src="renderer.js" defer></script>
 </head>
 <body>
-  <header class="titlebar"><img src="assets/app-icon.svg" alt="" width="20" height="20"><strong>Whale Local</strong></header>
+  <header class="titlebar"><img src="assets/app-icon-small.svg" alt="" width="20" height="20"><strong>Foxribe</strong></header>
   <div class="shell">
     <aside class="sidebar">
       <button id="newJob" class="new-button" aria-current="page"><svg><use href="#i-plus"/></svg>New transcription<span id="queueBadge" class="badge" hidden></span></button>
@@ -123,19 +123,19 @@
         <label class="row">Text size<input id="textSize" type="range" min="14" max="24" step="1"></label>
         <label class="row">Follow the voice while playing<input id="followVoice" type="checkbox" class="switch"></label>
         <h3>Claude</h3>
-        <label class="row">Let Claude work with Whale Local<input id="claudeOn" type="checkbox" class="switch"></label>
+        <label class="row">Let Claude work with Foxribe<input id="claudeOn" type="checkbox" class="switch"></label>
         <p class="hint">When you ask Claude about a transcript, its text goes to Claude online. Your audio never does. Claude can transcribe files on this PC, search, export, and prepare trims for Premiere. It only makes new files. For marked words it can only suggest an answer, and nothing changes until you accept it.</p>
         <div id="claudeSetup" class="claude-setup" hidden>
-          <p class="hint">Connect once. Whale Local opens by itself when Claude needs it. Then ask Claude, for example: transcribe this file with Whale, or: check the doubtful words in my last transcript.</p>
+          <p class="hint">Connect once. Foxribe opens by itself when Claude needs it. Then ask Claude, for example: transcribe this file with Foxribe, or: check the doubtful words in my last transcript.</p>
           <div class="row"><span>Claude Code<small id="codeState" class="path"></small></span><button id="connectCode" type="button">Connect</button></div>
           <div class="row"><span>Claude desktop app<small id="desktopState" class="path"></small></span><button id="connectDesktop" type="button">Connect</button></div>
-          <p class="hint">Whale Local backs up Claude's settings first and leaves your other connections as they are. By hand: <button id="copyClaudeCode" type="button" class="text-button">Copy the command for Claude Code</button><button id="copyClaudeDesktop" type="button" class="text-button">Copy the settings for the desktop app</button></p>
+          <p class="hint">Foxribe backs up Claude's settings first and leaves your other connections as they are. By hand: <button id="copyClaudeCode" type="button" class="text-button">Copy the command for Claude Code</button><button id="copyClaudeDesktop" type="button" class="text-button">Copy the settings for the desktop app</button></p>
         </div>
         <h3>Your data</h3>
         <div class="row"><span>Transcripts and settings<small id="dataFolder" class="path"></small></span><button id="openData" type="button">Open folder</button></div>
         <div class="row"><span>Automatic backups, the last 5<small id="backupFolder" class="path"></small></span><button id="openBackups" type="button">Open folder</button></div>
         <h3>Updates</h3>
-        <div class="row"><span id="updateStatus" role="status">Checked automatically when Whale Local starts.</span><button id="checkUpdates" type="button">Check now</button></div>
+        <div class="row"><span id="updateStatus" role="status">Checked automatically when Foxribe starts.</span><button id="checkUpdates" type="button">Check now</button></div>
       </div>
     </form>
   </dialog>

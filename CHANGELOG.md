@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+- **New name and logo:** Whale Local is now **Foxribe**. It is the same app. Your transcripts, models and settings stay where they are, and a Claude connection you made before keeps working.
+- **Fixed:** in the installed app, transcribing stopped with an error when the text or a folder name had letters outside the Western alphabet, such as Hindi, Arabic or Japanese.
+- **Fixed:** from the second start on, changes to the language, mode, theme and other settings were not saved.
+- The checksum file also works with Linux tools.
+
 ## 0.3.0
 
 **New**

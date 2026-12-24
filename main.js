@@ -41,7 +41,7 @@ if (!hasSingleInstanceLock) app.quit();
 // Transcripts, edits, names lists and settings: a permanent folder, apart from anything a cleanup tool may empty.
 const oldData = app.getPath('userData');
 const wantedData = process.env.WHALE_DATA ? path.resolve(process.env.WHALE_DATA)
-  : development || process.env.WHALE_USERDATA ? oldData : path.join(app.getPath('appData'), 'Whale Local');
+  : development || process.env.WHALE_USERDATA ? oldData : path.join(app.getPath('appData'), 'Whale Local');      // the name until 0.3.0; it stays, so nobody's transcripts move
 const backupFolder = process.env.WHALE_DATA || process.env.WHALE_USERDATA ? wantedData + ' backups'
   : path.join(process.env.LOCALAPPDATA || oldData, development ? 'WhaleLocal-dev' : 'WhaleLocal', 'Backups');
 const storage = { root: oldData, moved: 0, problem: '' };
@@ -129,7 +129,7 @@ ipcMain.handle('check-for-updates', () => requestUpdateCheck(true));
 function createWindow() {
   win = new BrowserWindow({
     width: 1240, height: 820, minWidth: 720, minHeight: 520, show: false,
-    backgroundColor: '#0f1420', title: 'Whale — Local Transcriber',
+    backgroundColor: '#0f1420', title: 'Foxribe',
     ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: {
       color: '#0f1420', symbolColor: '#e8ecf6', height: 46
     } } : {}),
@@ -224,6 +224,8 @@ function runEngine(args, onMessage = () => {}) {
 // ---- First-run downloads ------------------------------------------------------------------------
 // The installer has everything except the models. They download here while the app is already usable:
 // a transcription only waits for the one speech model it needs, and works without the second model.
+// Exports go where they always went on this PC; a new PC gets the new name.
+const documentsFolder = () => { const old = path.join(app.getPath('documents'), 'Whale Local'); return fs.existsSync(old) ? old : path.join(app.getPath('documents'), 'Foxribe'); };
 const needs = { whale: 'large-v3', dolphin: 'large-v3', cheetah: 'large-v3-turbo' };
 const setup = { parts: null, card: true, memory: 0, free: 0, drive: '', queue: [], run: null, state: 'checking', error: '', progress: null };
 const setupStatus = () => { const { parts, card, memory, free, drive, queue, state, error, progress } = setup; return { parts, card, memory, free, drive, queue, state, error, progress }; };
@@ -593,7 +595,7 @@ const claudeSource = {
   },
   ...require('./claude/work.js')({
     model: Model, cuts: Cuts, media: mediaExtensions, readNames, writeNew, fileName, measureTimes, transcriptDirectory, runEngine, stopRun, inTurn, speechModel, listTranscripts,
-    readTranscript, documents: () => path.join(app.getPath('documents'), 'Whale Local'), temporary: () => app.getPath('temp'), send: (channel, data) => { if (win && !win.isDestroyed()) win.webContents.send(channel, data); }, ready: () => windowReady
+    readTranscript, documents: documentsFolder, temporary: () => app.getPath('temp'), send: (channel, data) => { if (win && !win.isDestroyed()) win.webContents.send(channel, data); }, ready: () => windowReady
   }),
   changed(id, count) { claudePicks(id).then(picks => { if (win && !win.isDestroyed()) win.webContents.send('claude-suggestions', { id, picks, count }); }); }
 };
@@ -606,7 +608,7 @@ async function startClaudeAccess() {
 ipcMain.on('claude-job', (_, state) => claudeSource.jobState(state));
 const stopClaudeAccess = () => { claudeServer?.stop(); claudeServer = null; };
 app.on('will-quit', stopClaudeAccess);
-// Whale Local itself runs the bridge, so nothing else has to be installed.
+// Foxribe itself runs the bridge, so nothing else has to be installed.
 const claudeLink = () => connect({ command: process.execPath, args: [path.join(app.getAppPath(), 'claude', 'bridge.js'), claudeConnection()], env: { ELECTRON_RUN_AS_NODE: '1' },
   ...(process.env.WHALE_CLAUDE_HOME ? { home: process.env.WHALE_CLAUDE_HOME, configHome: process.env.WHALE_CLAUDE_HOME, appData: path.join(process.env.WHALE_CLAUDE_HOME, 'Roaming'), local: path.join(process.env.WHALE_CLAUDE_HOME, 'Local') } : {}) });
 ipcMain.handle('claude-connect', async (_, { which, on }) => {
@@ -616,8 +618,8 @@ ipcMain.handle('claude-connect', async (_, { which, on }) => {
 function claudeSetup() {
   const args = [path.join(app.getAppPath(), 'claude', 'bridge.js'), claudeConnection()], env = { ELECTRON_RUN_AS_NODE: '1' };
   return {
-    code: `claude mcp add whale-local --scope user -e ELECTRON_RUN_AS_NODE=1 -- ${[process.execPath, ...args].map(part => `"${part}"`).join(' ')}`,
-    desktop: JSON.stringify({ mcpServers: { 'whale-local': { command: process.execPath, args, env } } }, null, 2)
+    code: `claude mcp add foxribe --scope user -e ELECTRON_RUN_AS_NODE=1 -- ${[process.execPath, ...args].map(part => `"${part}"`).join(' ')}`,
+    desktop: JSON.stringify({ mcpServers: { foxribe: { command: process.execPath, args, env } } }, null, 2)
   };
 }
 let sayReady; const windowReady = new Promise(resolve => { sayReady = resolve; });
@@ -643,7 +645,7 @@ ipcMain.handle('trim-start', async (_, { id, plan, cuts }) => {
     if (pick.canceled) return null;
     recording = pick.filePaths[0];
   }
-  const documents = path.join(app.getPath('documents'), 'Whale Local'); if (!process.env.WHALE_USERDATA) await fs.promises.mkdir(documents, { recursive: true });
+  const documents = documentsFolder(); if (!process.env.WHALE_USERDATA) await fs.promises.mkdir(documents, { recursive: true });
   const to = await dialog.showOpenDialog(win, { title: 'Choose where to save the Premiere file', defaultPath: documents, properties: ['openDirectory', 'createDirectory'] });
   if (to.canceled) return null;
   return claudeSource.trim(id, plan, cuts, { recording, folder: to.filePaths[0] });

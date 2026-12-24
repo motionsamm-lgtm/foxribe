@@ -16,4 +16,4 @@ if (icon.length < 256 || icon.subarray(0, 4).toString('hex') !== '00000100') {
 }
 
 fs.writeFileSync(outputIcon, icon);
-console.log(`Prepared Whale Local icon (${icon.length.toLocaleString()} bytes).`);
+console.log(`Prepared Foxribe icon (${icon.length.toLocaleString()} bytes).`);

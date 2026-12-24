@@ -1,4 +1,4 @@
-name: Build Whale Local for Windows
+name: Build Foxribe for Windows
 
 # A version tag builds the installer and publishes it as a pre-release. Started by hand, it only builds.
 on:
@@ -67,24 +67,26 @@ jobs:
           }
           python bench/test_packs.py
           if ($LASTEXITCODE -ne 0) { throw 'The download test failed.' }
+          python bench/test_text.py engine/dist/whale-engine/whale-engine.exe
+          if ($LASTEXITCODE -ne 0) { throw 'The packaged engine cannot write every language.' }
 
       - name: Build installer
         shell: pwsh
         run: |
           npm run dist:win
           if ($LASTEXITCODE -ne 0) { throw 'Building the installer failed.' }
-          $installer = Get-ChildItem release -Filter 'Whale-Local-Setup-*-x64.exe' | Select-Object -First 1
+          $installer = Get-ChildItem release -Filter 'Foxribe-Setup-*-x64.exe' | Select-Object -First 1
           if (-not $installer -or $installer.Length -ge 2GB) { throw 'The installer is missing or 2 GB or larger, which GitHub does not accept.' }
           $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower()
-          "$hash  $($installer.Name)" | Out-File "$($installer.FullName).sha256" -Encoding ascii
+          "$hash  $($installer.Name)`n" | Out-File "$($installer.FullName).sha256" -Encoding ascii -NoNewline
 
       - name: Keep the installer with this run
         uses: actions/upload-artifact@v4
         with:
-          name: Whale-Local-Windows-x64
+          name: Foxribe-Windows-x64
           path: |
-            release/Whale-Local-Setup-*-x64.exe
-            release/Whale-Local-Setup-*-x64.exe.sha256
+            release/Foxribe-Setup-*-x64.exe
+            release/Foxribe-Setup-*-x64.exe.sha256
           if-no-files-found: error
           retention-days: 7
 
@@ -94,11 +96,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $assets = @(Get-ChildItem 'release' -File | Where-Object { $_.Name -match '^Whale-Local-Setup-.*\.exe(\.blockmap|\.sha256)?$|^latest\.yml$' } | ForEach-Object { $_.FullName })
+          $assets = @(Get-ChildItem 'release' -File | Where-Object { $_.Name -match '^Foxribe-Setup-.*\.exe(\.blockmap|\.sha256)?$|^latest\.yml$' } | ForEach-Object { $_.FullName })
           if ($assets.Count -ne 4) { throw "Expected the installer, its block map, its checksum and latest.yml. Found: $assets" }
           $version = $env:GITHUB_REF_NAME.TrimStart('v')
           $log = (Get-Content CHANGELOG.md -Raw) -replace "`r", ''
           $notes = [regex]::Match($log, "(?ms)^## $([regex]::Escape($version))\s*\n(.*?)(?=^## |\z)").Groups[1].Value.Trim()
           "$notes`n`nWindows shows an ""unknown publisher"" warning because the installer is not signed. Choose **More info**, then **Run anyway**. The ``.sha256`` file is the checksum." | Out-File notes.md -Encoding utf8
-          gh release create $env:GITHUB_REF_NAME $assets --title "Whale Local $version" --notes-file notes.md --prerelease --verify-tag
+          gh release create $env:GITHUB_REF_NAME $assets --title "Foxribe $version" --notes-file notes.md --prerelease --verify-tag
           if ($LASTEXITCODE -ne 0) { throw 'Could not publish the pre-release.' }

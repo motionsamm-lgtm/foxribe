@@ -164,7 +164,7 @@ class Download:
                 for a, b in file.places(start, end):
                     with web.get(file.f['url'], headers={'Range': f'bytes={a}-{b - 1}', 'Accept-Encoding': 'identity'}, stream=True, timeout=(15, 20)) as r:
                         if r.status_code in (401, 403, 404, 410) and not (r.status_code == 403 and r.history):       # 403 after a redirect: the temporary address ran out
-                            raise DownloadError(f'{file.f["path"]} is no longer available at its address (error {r.status_code}). Update Whale Local in Settings, or get the newest version from its GitHub page.')
+                            raise DownloadError(f'{file.f["path"]} is no longer available at its address (error {r.status_code}). Update Foxribe in Settings, or get the newest version from its GitHub page.')
                         r.raise_for_status()
                         whole = r.status_code == 200
                         if whole and a:                # a server or proxy that ignores ranges: read up to the place

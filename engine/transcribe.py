@@ -1,4 +1,4 @@
-"""Whale Local engine.
+"""Foxribe engine.
 
 Cheetah / Dolphin: one Whisper model on silence-cut chunks.
 Whale: main model + second model as checker + forced alignment + audio-based repeat check.
@@ -10,6 +10,10 @@ from types import SimpleNamespace
 HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
+# The packaged program and the second model's Python ignore PYTHONUTF8, and Windows' own code page cannot hold every language.
+for stream in (sys.stdin, sys.stdout, sys.stderr):
+    if stream:
+        stream.reconfigure(encoding='utf-8', errors='replace' if stream is sys.stderr else 'strict')
 import packs
 os.environ['USE_HUB_KERNELS'] = 'NO'            # never fetch model code from the internet
 os.environ.setdefault('HF_HUB_DISABLE_PROGRESS_BARS', '1')

@@ -1,5 +1,5 @@
 name: Something is wrong
-description: Report a problem with Whale Local
+description: Report a problem with Foxribe
 labels: [bug]
 body:
   - type: markdown
@@ -11,7 +11,7 @@ body:
     validations: { required: true }
   - type: input
     id: version
-    attributes: { label: Version of Whale Local, description: "Settings, Updates", placeholder: 0.3.0 }
+    attributes: { label: Version of Foxribe, description: "Settings, Updates", placeholder: 0.3.1 }
     validations: { required: true }
   - type: dropdown
     id: windows

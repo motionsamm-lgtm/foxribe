@@ -1,12 +1,12 @@
 ---
-name: whale
-description: Transcribe, search, export and trim recordings with Whale Local, a transcription app that runs on this PC. Use when the user asks to transcribe audio or video, check the doubtful words of a transcript, find something that was said, make subtitles, or cut retakes, false starts, fillers and pauses out of a recording for Premiere Pro.
+name: foxribe
+description: Transcribe, search, export and trim recordings with Foxribe, a transcription app that runs on this PC (called Whale Local until 0.3.0, so "use Whale" means this too). Use when the user asks to transcribe audio or video, check the doubtful words of a transcript, find something that was said, make subtitles, or cut retakes, false starts, fillers and pauses out of a recording for Premiere Pro.
 ---
 
-# Whale Local
+# Foxribe
 
-The tools come from the `whale-local` connection. Whale Local opens by itself when it is needed.
-**No tools there?** Ask the user to open Whale Local, then Settings, Claude: turn it on and press Connect. Then start a new session.
+The tools come from the `foxribe` connection (`whale-local` when it was made before the app was renamed). Foxribe opens by itself when it is needed.
+**No tools there?** Ask the user to open Foxribe, then Settings, Claude: turn it on and press Connect. Then start a new session.
 
 ## Transcribe
 1. `transcribe` with full paths (files or a folder). Use `people: "several"` for a conversation, podcast or interview. Give `language` when it is known, and `names` for names and brands that are said.

@@ -168,11 +168,11 @@ def run(parts, emit):
         HOME.mkdir(parents=True, exist_ok=True)
         lock = open(HOME / 'setup.lock', 'a+')
     except OSError as error:
-        raise SetupError(f'Windows does not allow writing to {HOME}. Check that the drive is there and that no security program blocks Whale Local. ({error.strerror})') from None
+        raise SetupError(f'Windows does not allow writing to {HOME}. Check that the drive is there and that no security program blocks Foxribe. ({error.strerror})') from None
     try:
         lock.seek(0); msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
     except OSError:
-        raise SetupError('Another download is already running. Close other Whale Local windows, then press Try again.') from None
+        raise SetupError('Another download is already running. Close other Foxribe windows, then press Try again.') from None
     for part in parts:
         todo = tasks(part); total = sum(f['size'] for _, files, _ in todo for f in files); before = 0
         need, free = room(todo), shutil.disk_usage(HOME).free
@@ -205,7 +205,7 @@ def run(parts, emit):
             except DownloadError as error:
                 raise SetupError(str(error)) from None
             except PermissionError as error:
-                raise SetupError(f'Windows did not allow writing to {HOME}. An antivirus may be blocking it: allow Whale Local there, then press Try again. ({error.strerror})') from None
+                raise SetupError(f'Windows did not allow writing to {HOME}. An antivirus may be blocking it: allow Foxribe there, then press Try again. ({error.strerror})') from None
             except OSError as error:
                 full = shutil.disk_usage(HOME).free < 2e8
                 raise SetupError(f'Drive {HOME.anchor[:2]} is full. Free up some space, then press Try again.' if full else f'The download could not be saved: {error.strerror or error}. Check the drive, then press Try again.') from None

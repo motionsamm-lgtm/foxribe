@@ -1,4 +1,4 @@
-"""Whale Local benchmark.
+"""Foxribe benchmark.
 
 Runs the real engine command line on every clip in testdata/manifest.json and reports, per clip:
 word error rate, words duplicated across line boundaries, words duplicated inside lines,

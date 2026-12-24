@@ -1,6 +1,6 @@
-# What Whale Local is made of
+# What Foxribe is made of
 
-Whale Local's own code is under the [MIT licence](LICENSE). It stands on the work below. The full licence texts come with the app, in `resources\licences` of its folder, next to Electron's `LICENSE.electron.txt` and `LICENSES.chromium.html`.
+Foxribe's own code is under the [MIT licence](LICENSE). It stands on the work below. The full licence texts come with the app, in `resources\licences` of its folder, next to Electron's `LICENSE.electron.txt` and `LICENSES.chromium.html`.
 
 ## Speech models (downloaded on first use, from their official pages)
 
@@ -32,10 +32,10 @@ Whale Local's own code is under the [MIT licence](LICENSE). It stands on the wor
 
 This software contains FFmpeg libraries under the LGPL 3. Their source is at [ffmpeg.org](https://ffmpeg.org/download.html) and the build recipe at [pyav-ffmpeg](https://github.com/PyAV-Org/pyav-ffmpeg). They are separate files in `resources\engine\_internal\av.libs`, so you can replace them with your own build. The x264 and x265 encoders (GPL) are **not** included; empty stand-ins take their place ([how](scripts/leave_out_gpl.py)).
 
-NVIDIA's files are not open source. You may use them as part of Whale Local, not take them apart or share them on their own.
+NVIDIA's files are not open source. You may use them as part of Foxribe, not take them apart or share them on their own.
 
 ## Downloaded with the second model
 
 Straight from python.org, pytorch.org and pypi.org to your PC, not shared by this project: Python (PSF), [PyTorch](https://github.com/pytorch/pytorch) (BSD 3-Clause and others, with NVIDIA's runtime files), [Transformers](https://github.com/huggingface/transformers), Accelerate and safetensors (Apache 2.0), and small packages under MIT, BSD, Apache 2.0, MPL 2.0 and PSF licences. Every file and its checksum is listed in [engine/pack.json](engine/pack.json).
 
-Whale Local is not made or supported by OpenAI, Alibaba Cloud, NVIDIA, Adobe or Anthropic. Their names belong to them.
+Foxribe is not made or supported by OpenAI, Alibaba Cloud, NVIDIA, Adobe or Anthropic. Their names belong to them.

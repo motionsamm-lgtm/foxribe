@@ -2,7 +2,7 @@
 [data-theme="midnight"] {
   color-scheme: dark;
   --side: #0b0f19; --canvas: #10151f; --surface: #171e2b; --raised: #212a3a; --line: #2a3548;
-  --text: #e9edf6; --muted: #98a5bb; --accent: #8fb3ff; --on-accent: #0b1530; --wave: #3a4760;
+  --text: #e9edf6; --muted: #98a5bb; --accent: #ff8a3d; --on-accent: #17141c; --wave: #3a4760;
   --doubt: #f0b35e; --now: #2b3f6b; --hit: #5c4a1e; --hit-now: #f0b35e; --danger: #ff9b94;
 }
 [data-theme="paper"] {

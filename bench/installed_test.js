@@ -19,5 +19,6 @@ async function start() {
 async function stop() { await Promise.race([send('Browser.close').catch(() => {}), wait(1500)]); for (let i = 0; i < 50 && child.exitCode === null; i++) await wait(100); if (child.exitCode === null) child.kill(); }
 const js = async code => { const r = await send('Runtime.evaluate', { expression: `(async()=>{${code}})()`, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description); return r.result.value; };
 const until = async (code, ms = 60000) => { for (const end = Date.now() + ms; Date.now() < end; await wait(300)) if (await js(`return Boolean(${code})`)) return true; throw new Error('Timed out: ' + code); };
-const shot = async name => { await wait(300); fs.writeFileSync(path.join(shots, name + '.png'), Buffer.from((await send('Page.captureScreenshot')).data, 'base64')); };
+// A hidden window may never answer, so a picture is optional.
+const shot = async name => { await wait(300); const r = await Promise.race([send('Page.captureScreenshot').catch(() => null), wait(4000)]); if (r) fs.writeFileSync(path.join(shots, name + '.png'), Buffer.from(r.data, 'base64')); else console.log('no picture of a hidden window:', name); };
 start().then(() => require(steps)({ js, until, shot, wait, folder, restart: async () => { await stop(); await start(); } })).then(() => console.log('STEPS OK'), e => { console.log('STEPS FAILED', e.message); process.exitCode = 1; }).finally(stop).finally(() => process.exit());

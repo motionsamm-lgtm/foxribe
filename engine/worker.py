@@ -5,6 +5,10 @@ Reads one JSON command per line on stdin; prints progress lines and one {"reply"
 import json, sys
 from pathlib import Path
 import numpy as np
+# The packaged program and the second model's Python ignore PYTHONUTF8, and Windows' own code page cannot hold every language.
+for stream in (sys.stdin, sys.stdout, sys.stderr):
+    if stream:
+        stream.reconfigure(encoding='utf-8', errors='replace' if stream is sys.stderr else 'strict')
 import decide
 from audio import cut
 
