@@ -24,11 +24,15 @@ def load(path):
     except IndexError:                   # PyAV: no audio stream
         audio = []
     except FileNotFoundError:
-        raise ValueError('The file was moved or deleted.') from None
+        raise ValueError('The file was moved or deleted. Add it again from where it is now.') from None
+    except PermissionError:
+        raise ValueError('Windows does not allow opening this file. Close the program that is using it, or copy the file to another folder.') from None
+    except MemoryError:
+        raise ValueError('This recording is too long for the memory of this PC. Close other programs, or split the recording into parts.') from None
     except (OSError, ValueError) as error:
-        raise ValueError(f'This file could not be read. It may be damaged or still copying. ({error.__class__.__name__})') from None
+        raise ValueError(f'This file could not be read. It may be damaged or still copying. Check that it plays in a video player, then try again. ({error.__class__.__name__})') from None
     if not len(audio):
-        raise ValueError('This file has no audio track.')
+        raise ValueError('This file has no sound in it. Choose a recording with an audio track.')
     return fix_level(audio)
 
 

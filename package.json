@@ -1,8 +1,8 @@
 {
   "name": "whale-local-transcriber",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
-  "description": "Local three-mode transcription for Windows",
+  "description": "Transcription that stays on your PC",
   "author": "Whale Local",
   "main": "main.js",
   "dependencies": {
@@ -31,11 +31,13 @@
     "files": [
       "main.js",
       "preload.js",
+      "storage.js",
       "index.html",
       "renderer.js",
       "styles.css",
       "assets/fonts/*",
       "ui/*.js",
+      "claude/*.js",
       "themes.css",
       "package.json",
       "assets/app-icon.ico",
@@ -54,6 +56,10 @@
       {
         "from": "engine/dist/engine-src",
         "to": "engine-src"
+      },
+      {
+        "from": "engine/dist/licences",
+        "to": "licences"
       }
     ],
     "directories": {

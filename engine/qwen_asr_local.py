@@ -138,6 +138,10 @@ class Qwen:
                 out.append((t, t))
         return out
 
+    def time_clips(self, command):
+        self.load_aligner()
+        return [self.align(cut(self.audio, c['start'], c['end']), c['words']) for c in command['clips']]
+
     # ---- commands from the orchestrator ------------------------------------------------------------
     def clips(self):
         return [cut(self.audio, c['start'], c['end']) for c in self.job['chunks']]

@@ -1,10 +1,15 @@
-const { app, BrowserWindow, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { createHash, randomUUID } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const { spawn } = require('child_process');
 const { autoUpdater } = require('electron-updater');
+const Model = require('./ui/model.js');
+const claude = require('./claude/access.js');
+const Cuts = require('./claude/cuts.js');
+const Storage = require('./storage.js');
+const connect = require('./claude/connect.js');
 
 // Running from source (Whale v2): keep data apart from the installed app, which stays untouched.
 // Its transcripts are still listed, read-only; edits to them are saved on this side.
@@ -32,6 +37,20 @@ if (process.env.WHALE_SOFTWARE_UI === '1') app.disableHardwareAcceleration();
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 if (!hasSingleInstanceLock) app.quit();
+
+// Transcripts, edits, names lists and settings: a permanent folder, apart from anything a cleanup tool may empty.
+const oldData = app.getPath('userData');
+const wantedData = process.env.WHALE_DATA ? path.resolve(process.env.WHALE_DATA)
+  : development || process.env.WHALE_USERDATA ? oldData : path.join(app.getPath('appData'), 'Whale Local');
+const backupFolder = process.env.WHALE_DATA || process.env.WHALE_USERDATA ? wantedData + ' backups'
+  : path.join(process.env.LOCALAPPDATA || oldData, development ? 'WhaleLocal-dev' : 'WhaleLocal', 'Backups');
+const storage = { root: oldData, moved: 0, problem: '' };
+const inData = (...parts) => path.join(storage.root, ...parts);
+async function openStorage() {
+  Object.assign(storage, await Storage.open(oldData, wantedData));
+  if (storage.problem) console.warn('The data stays in the old folder:', storage.problem);
+}
+const backUp = () => Storage.backUp(storage.root, backupFolder).catch(error => console.warn('No backup was made:', error.message));
 
 let win;
 let activeTranscriptions = 0;
@@ -134,10 +153,13 @@ if (hasSingleInstanceLock) {
     if (win.isMinimized()) win.restore();
     win.focus();
   });
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
+    await openStorage();
     createWindow();
+    setTimeout(backUp, 8000); setInterval(backUp, 6 * 3600e3);
     startAutomaticUpdates();
     beginSetup();
+    startClaudeAccess().catch(error => console.warn('Claude access did not start:', error.message));
   });
 }
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
@@ -158,7 +180,6 @@ ipcMain.handle('set-window-theme', (_, { background, text }) => {
 });
 
 // ---- Engine -------------------------------------------------------------------------------------
-let current = null;     // { child, cancelled }
 
 function runEngine(args, onMessage = () => {}) {
   const engine = app.isPackaged
@@ -204,22 +225,25 @@ function runEngine(args, onMessage = () => {}) {
 // The installer has everything except the models. They download here while the app is already usable:
 // a transcription only waits for the one speech model it needs, and works without the second model.
 const needs = { whale: 'large-v3', dolphin: 'large-v3', cheetah: 'large-v3-turbo' };
-const setup = { parts: null, card: true, queue: [], run: null, state: 'checking', error: '', progress: null };
+const setup = { parts: null, card: true, memory: 0, free: 0, drive: '', queue: [], run: null, state: 'checking', error: '', progress: null };
+const setupStatus = () => { const { parts, card, memory, free, drive, queue, state, error, progress } = setup; return { parts, card, memory, free, drive, queue, state, error, progress }; };
 const waiting = new Set();      // transcriptions that wait for a download
 
 function sendSetup() {
-  const { parts, card, queue, state, error, progress } = setup;
-  if (win && !win.isDestroyed()) win.webContents.send('setup-status', { parts, card, queue, state, error, progress });
+  if (win && !win.isDestroyed()) win.webContents.send('setup-status', setupStatus());
   for (const check of [...waiting]) check();
 }
 
 async function readSetup() {
-  const { parts, card } = await runEngine(['--setup-status']).finished;
-  Object.assign(setup, { parts, card });
+  const { parts, card, memory, free, drive } = await runEngine(['--setup-status']).finished;
+  Object.assign(setup, { parts, card, memory, free, drive });
 }
+// Without an NVIDIA card of at least 6 GB the second model cannot run, so its 7 GB are not downloaded.
+const usesSecond = () => setup.card && !(setup.memory && setup.memory < 5.5e9);
+const partsToGet = first => [first, 'large-v3', usesSecond() && 'second'].filter(part => part && !setup.parts?.[part]?.ready);
 
 function startSetup(first) {
-  const wanted = [first, 'large-v3', setup.card && 'second'].filter(part => part && !setup.parts?.[part]?.ready);
+  const wanted = partsToGet(first);
   const queue = [...new Set([...wanted, ...setup.queue.filter(part => !setup.parts?.[part]?.ready)])];
   if (setup.run) {
     if (queue[0] === setup.queue[0]) return sendSetup();
@@ -251,14 +275,19 @@ async function beginSetup() {
     Object.assign(setup, { state: 'failed', error: error.message });
     return sendSetup();
   }
-  startSetup();
+  // A new PC: say how much it is first. A download that was started before goes on by itself.
+  const queue = partsToGet();
+  if (queue.length === 0 || queue.some(part => setup.parts[part].held > 0) || (await readJson(inData('setup.json')).catch(() => null))?.asked) return startSetup();
+  Object.assign(setup, { queue, state: 'ask' }); sendSetup();
 }
 
 ipcMain.handle('setup', async (_, action) => {
   if (action === 'pause') { pauseSetup(); sendSetup(); }
-  else if (action === 'start') await (setup.parts ? startSetup() : beginSetup());
-  const { parts, card, queue, state, error, progress } = setup;
-  return { parts, card, queue, state, error, progress };
+  else if (action === 'start') {
+    if (setup.state === 'ask') await writeAtomically(inData('setup.json'), JSON.stringify({ asked: Date.now() })).catch(() => {});
+    await (setup.parts ? startSetup() : beginSetup());
+  }
+  return setupStatus();
 });
 app.on('before-quit', pauseSetup);
 
@@ -286,12 +315,34 @@ function stopRun(run) {
   if (!run || run.cancelled) return;
   run.cancelled = true;
   if (run.stop) return run.stop();
+  if (run.engine) return stopRun(run.engine);
+  if (!run.child) return;
   // The engine starts one helper per model; stop the whole tree so the graphics card is freed.
   if (process.platform === 'win32') spawn('taskkill', ['/PID', String(run.child.pid), '/T', '/F'], { windowsHide: true });
   else run.child.kill('SIGKILL');
 }
 
-ipcMain.handle('cancel-job', () => { stopRun(current); });
+// One recording at a time, also when Claude asked for the other one: they share the graphics card.
+let turn = Promise.resolve();
+async function inTurn(run, report, work) {
+  const before = turn; let leave, mine = false;
+  turn = before.then(() => new Promise(resolve => { leave = resolve; if (run.left) resolve(); }));
+  activeTranscriptions++;
+  try {
+    before.then(() => { mine = true; }); await null;
+    if (!mine) report({ stage: 'step', step: 'prepare', message: 'Waiting for another recording' });
+    await Promise.race([before, new Promise((_, reject) => { run.stop = () => reject(Object.assign(new Error('Cancelled.'), { cancelled: true })); })]);
+    run.stop = null;
+    if (run.cancelled) throw Object.assign(new Error('Cancelled.'), { cancelled: true });
+    return await work();
+  } finally {
+    run.left = true; leave?.(); activeTranscriptions--;
+    restartToInstallUpdateWhenIdle();
+  }
+}
+
+let current = null;     // the recording the window is working on
+ipcMain.handle('cancel-job', () => { if (current) stopRun(current); else claudeSource.stopTrims(); });
 
 ipcMain.handle('transcribe', async (event, { jobId, file, mode, people = 'one', language, speakers, speakerCount = -1, names = '' }) => {
   if (current) throw new Error('A recording is already being transcribed.');
@@ -306,14 +357,15 @@ ipcMain.handle('transcribe', async (event, { jobId, file, mode, people = 'one', 
   const id = randomUUID(), directory = transcriptDirectory(id);
   const args = ['--file', file, '--mode', mode, '--people', people, '--language', language, '--outdir', directory, '--player'];
   if (names.trim()) args.push('--names', names.trim());
-  if (speakers) args.push('--speakers', '--speaker-cache', path.join(app.getPath('userData'), 'speaker-models'), '--speaker-count', String(speakerCount));
-  activeTranscriptions++;
+  if (speakers) args.push('--speakers', '--speaker-cache', inData('speaker-models'), '--speaker-count', String(speakerCount));
+  const run = current = { cancelled: false };
   try {
     const report = message => { if (!event.sender.isDestroyed()) event.sender.send('job-event', { ...message, jobId }); };
-    current = { cancelled: false };
-    await speechModel(mode, current, report);
-    current = runEngine(args, report);
-    const result = await current.finished;
+    const result = await inTurn(run, report, async () => {
+      await speechModel(mode, run, report); run.stop = null;
+      run.engine = runEngine(args, report);
+      return run.engine.finished;
+    });
     if (!Array.isArray(result?.chunks) || typeof result.text !== 'string') throw new Error('The engine did not return a valid transcript.');
     Object.assign(result, { id, created: Date.now(), source: file, sourceFolder: path.basename(path.dirname(file)), names });
     const summary = { id, name: path.basename(file), created: result.created, sourceFolder: result.sourceFolder, duration: result.duration,
@@ -328,14 +380,14 @@ ipcMain.handle('transcribe', async (event, { jobId, file, mode, people = 'one', 
     if (error.cancelled) return { cancelled: true };
     throw error;
   } finally {
-    current = null; activeTranscriptions--;
-    restartToInstallUpdateWhenIdle();
+    current = null;
   }
 });
 
 // ---- Names lists --------------------------------------------------------------------------------
-const namesFile = () => path.join(app.getPath('userData'), 'names.json');
-ipcMain.handle('get-names', async () => {
+const namesFile = () => inData('names.json');
+ipcMain.handle('get-names', () => readNames());
+async function readNames() {
   try {
     const lists = JSON.parse(await fs.promises.readFile(namesFile(), 'utf8'));
     return Array.isArray(lists) ? lists : [];
@@ -343,7 +395,7 @@ ipcMain.handle('get-names', async () => {
     if (error.code === 'ENOENT') return [];
     throw error;
   }
-});
+}
 ipcMain.handle('save-names', async (_, lists) => {
   if (!Array.isArray(lists) || lists.length > 500 || lists.some(list => typeof list?.id !== 'string' || typeof list.name !== 'string' ||
       list.name.length > 80 || !Array.isArray(list.terms) || list.terms.length > 300 || list.terms.some(t => typeof t !== 'string' || t.length > 80))) {
@@ -352,14 +404,30 @@ ipcMain.handle('save-names', async (_, lists) => {
   await writeAtomically(namesFile(), JSON.stringify(lists.map(({ id, name, terms }) => ({ id, name, terms })), null, 1));
 });
 
+// ---- Settings and folders -----------------------------------------------------------------------
+// The window asks for these before it draws anything, so the theme is right from the first frame.
+ipcMain.on('settings', event => {
+  try { event.returnValue = JSON.parse(fs.readFileSync(inData('settings.json'), 'utf8')); } catch { event.returnValue = null; }
+});
+let settingsWrite = Promise.resolve();
+ipcMain.handle('save-settings', (_, settings) => {
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new Error('Invalid settings.');
+  const text = JSON.stringify(settings, null, 1);
+  if (text.length > 200000) throw new Error('Invalid settings.');
+  return settingsWrite = settingsWrite.catch(() => {}).then(() => writeAtomically(inData('settings.json'), text));
+});
+ipcMain.handle('storage', async (_, action) => {
+  if (action === 'data') await shell.openPath(storage.root);
+  if (action === 'backups') { await fs.promises.mkdir(backupFolder, { recursive: true }); await shell.openPath(backupFolder); }
+  return { ...storage, backups: backupFolder };
+});
+
 // ---- Export -------------------------------------------------------------------------------------
 const exportTypes = { txt: 'Transcript', srt: 'Subtitles', json: 'Word timings' };
 ipcMain.handle('export-files', async (_, { name, files }) => {
   if (typeof name !== 'string' || !Array.isArray(files) || !files.length ||
       files.some(file => !Object.hasOwn(exportTypes, file?.type) || typeof file.content !== 'string')) throw new Error('Choose an export format.');
-  let base = path.parse(path.basename(name)).name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
-    .slice(0, 100).replace(/[. ]+$/, '') || 'Transcript';
-  if (/^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(base)) base = '_' + base;
+  const base = fileName(name);
   if (files.length === 1) {
     const { type, content } = files[0];
     const save = await dialog.showSaveDialog(win, { defaultPath: `${base}.${type}`, filters: [{ name: exportTypes[type], extensions: [type] }] });
@@ -369,24 +437,34 @@ ipcMain.handle('export-files', async (_, { name, files }) => {
   }
   const folder = await dialog.showOpenDialog(win, { title: 'Choose where to save the files', properties: ['openDirectory', 'createDirectory'] });
   if (folder.canceled) return null;
-  const free = async n => {                    // never overwrite an earlier export
-    const stem = path.join(folder.filePaths[0], n ? `${base} (${n})` : base);
+  return writeNew(folder.filePaths[0], base, files);
+});
+
+function fileName(name) {
+  const base = path.parse(path.basename(name)).name.replace(/[<>:"/\\|?*\x00-\x1f]/g, '_').slice(0, 100).replace(/[. ]+$/, '') || 'Transcript';
+  return /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(base) ? '_' + base : base;
+}
+
+// Writes [{ type, content }] next to each other under a name that is still free. Never overwrites an earlier file.
+async function writeNew(folder, base, files) {
+  const free = async n => {
+    const stem = path.join(folder, n ? `${base} (${n})` : base);
     for (const file of files) if (await fs.promises.stat(`${stem}.${file.type}`).catch(() => null)) return free(n + 1);
     return stem;
   };
   const stem = await free(0);
   for (const file of files) await fs.promises.writeFile(`${stem}.${file.type}`, file.content, { flag: 'wx' });
   return stem;
-});
+}
 
 function transcriptDirectory(id) {
   if (typeof id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id)) {
     throw new Error('Invalid transcript ID.');
   }
-  return path.join(app.getPath('userData'), 'transcripts', id);
+  return inData('transcripts', id);
 }
 
-const ownRoot = () => path.join(app.getPath('userData'), 'transcripts');
+const ownRoot = () => inData('transcripts');
 
 // The folder that holds the original result: ours, or the installed app's (read-only).
 async function sourceDirectory(id) {
@@ -397,7 +475,8 @@ async function sourceDirectory(id) {
   return own;
 }
 
-ipcMain.handle('list-transcripts', async () => {
+ipcMain.handle('list-transcripts', () => listTranscripts());
+async function listTranscripts() {
   const results = new Map(), legacy = new Map();
   for (const root of [ownRoot(), ...olderRoots]) {
     let entries;
@@ -439,7 +518,7 @@ ipcMain.handle('list-transcripts', async () => {
     }
   }
   return [...results.values()].sort((a, b) => b.created - a.created);
-});
+}
 
 async function importLegacyTranscript(id, name, sources) {
   const subtitleFile = sources['.srt'];
@@ -472,7 +551,8 @@ async function importLegacyTranscript(id, name, sources) {
 const readJson = async file => JSON.parse(await fs.promises.readFile(file, 'utf8'));
 const optional = promise => promise.catch(error => { if (error.code === 'ENOENT') return null; throw error; });
 
-ipcMain.handle('read-transcript', async (_, id) => {
+ipcMain.handle('read-transcript', (_, id) => readTranscript(id));
+async function readTranscript(id) {
   const source = await sourceDirectory(id), own = transcriptDirectory(id);
   const result = await readJson(path.join(source, 'result.json'));
   try {
@@ -485,8 +565,95 @@ ipcMain.handle('read-transcript', async (_, id) => {
   let edits = null;
   try { edits = await optional(readJson(path.join(own, 'edits.json'))); }
   catch { result.warning = [result.warning, 'Your saved edits could not be read, so this is the original version.'].filter(Boolean).join(' '); }
-  return { ...result, id, edits, player: await playerFor(id, source) };
+  if (edits && !(edits.version >= 3)) edits.lines = Model.markGuesses(edits.lines, Model.fromResult(result));
+  return { ...result, id, edits, claude: await claudePicks(id), player: await playerFor(id, source) };
+}
+
+// ---- Claude access (off until the user turns it on) ---------------------------------------------
+// Claude reads through the running app and can only leave suggestions, in a file of their own. See claude/access.js.
+const claudeSettings = () => inData('claude.json');
+const claudeConnection = () => inData('claude-connection.json');
+const claudePicks = async id => {
+  const saved = await readJson(path.join(transcriptDirectory(id), 'claude.json')).catch(() => null);
+  return saved?.picks && typeof saved.picks === 'object' ? saved.picks : {};
+};
+let claudeServer = null;
+const claudeSource = {
+  list: listTranscripts,
+  async read(id) {
+    const known = (await listTranscripts()).find(item => item.id === id);
+    if (!known) throw Object.assign(new Error('There is no transcript with this id.'), { forClaude: true });
+    const result = await readTranscript(id);
+    return { name: known.name, lines: result.edits?.lines || Model.fromResult(result) };
+  },
+  picks: claudePicks,
+  async savePicks(id, picks) {
+    await fs.promises.mkdir(transcriptDirectory(id), { recursive: true });
+    await writeAtomically(path.join(transcriptDirectory(id), 'claude.json'), JSON.stringify({ version: 1, saved: Date.now(), picks }));
+  },
+  ...require('./claude/work.js')({
+    model: Model, cuts: Cuts, media: mediaExtensions, readNames, writeNew, fileName, measureTimes, transcriptDirectory, runEngine, stopRun, inTurn, speechModel, listTranscripts,
+    readTranscript, documents: () => path.join(app.getPath('documents'), 'Whale Local'), temporary: () => app.getPath('temp'), send: (channel, data) => { if (win && !win.isDestroyed()) win.webContents.send(channel, data); }, ready: () => windowReady
+  }),
+  changed(id, count) { claudePicks(id).then(picks => { if (win && !win.isDestroyed()) win.webContents.send('claude-suggestions', { id, picks, count }); }); }
+};
+async function startClaudeAccess() {
+  if (claudeServer || !(await readJson(claudeSettings()).catch(() => null))?.on) return;
+  const server = claudeServer = claude.serve(claudeSource, claudeConnection());
+  try { await server.ready; } catch (error) { claudeServer = null; throw error; }
+}
+// The window keeps the one queue, so recordings Claude adds show up there with progress and Cancel.
+ipcMain.on('claude-job', (_, state) => claudeSource.jobState(state));
+const stopClaudeAccess = () => { claudeServer?.stop(); claudeServer = null; };
+app.on('will-quit', stopClaudeAccess);
+// Whale Local itself runs the bridge, so nothing else has to be installed.
+const claudeLink = () => connect({ command: process.execPath, args: [path.join(app.getAppPath(), 'claude', 'bridge.js'), claudeConnection()], env: { ELECTRON_RUN_AS_NODE: '1' },
+  ...(process.env.WHALE_CLAUDE_HOME ? { home: process.env.WHALE_CLAUDE_HOME, configHome: process.env.WHALE_CLAUDE_HOME, appData: path.join(process.env.WHALE_CLAUDE_HOME, 'Roaming'), local: path.join(process.env.WHALE_CLAUDE_HOME, 'Local') } : {}) });
+ipcMain.handle('claude-connect', async (_, { which, on }) => {
+  if (!['code', 'desktop'].includes(which) || typeof on !== 'boolean') throw new Error('Invalid request.');
+  await claudeLink().set(which, on); return claudeLink().status();
 });
+function claudeSetup() {
+  const args = [path.join(app.getAppPath(), 'claude', 'bridge.js'), claudeConnection()], env = { ELECTRON_RUN_AS_NODE: '1' };
+  return {
+    code: `claude mcp add whale-local --scope user -e ELECTRON_RUN_AS_NODE=1 -- ${[process.execPath, ...args].map(part => `"${part}"`).join(' ')}`,
+    desktop: JSON.stringify({ mcpServers: { 'whale-local': { command: process.execPath, args, env } } }, null, 2)
+  };
+}
+let sayReady; const windowReady = new Promise(resolve => { sayReady = resolve; });
+ipcMain.on('window-ready', () => sayReady());
+ipcMain.handle('claude-access', async (_, on) => {
+  if (typeof on === 'boolean') {
+    await writeAtomically(claudeSettings(), JSON.stringify({ on }));
+    if (on) await startClaudeAccess(); else stopClaudeAccess();
+  }
+  return { on: Boolean(claudeServer), setup: claudeSetup(), links: await claudeLink().status().catch(() => null) };
+});
+
+// ---- Trimming in the window: the same cut list and the same export Claude uses ------------------
+ipcMain.handle('trim-list', (_, { id, pause }) => {
+  if (typeof pause !== 'number' || !(pause >= .3 && pause <= 10)) throw new Error('Invalid pause.');
+  return claudeSource.cutList(id, { pause }).then(({ list, ...rest }) => rest);
+});
+ipcMain.handle('trim-skips', (_, { id, plan, cuts }) => claudeSource.skips(id, plan, cuts));
+ipcMain.handle('trim-start', async (_, { id, plan, cuts }) => {
+  let recording = await claudeSource.recording(id, plan);
+  if (!recording) {
+    const pick = await dialog.showOpenDialog(win, { title: 'The original recording was moved. Where is it now?', properties: ['openFile'], filters: [{ name: 'Audio and video', extensions: [...mediaExtensions] }] });
+    if (pick.canceled) return null;
+    recording = pick.filePaths[0];
+  }
+  const documents = path.join(app.getPath('documents'), 'Whale Local'); if (!process.env.WHALE_USERDATA) await fs.promises.mkdir(documents, { recursive: true });
+  const to = await dialog.showOpenDialog(win, { title: 'Choose where to save the Premiere file', defaultPath: documents, properties: ['openDirectory', 'createDirectory'] });
+  if (to.canceled) return null;
+  return claudeSource.trim(id, plan, cuts, { recording, folder: to.filePaths[0] });
+});
+ipcMain.handle('trim-state', (_, key) => {
+  const job = claudeSource.jobs().find(j => j.key === key && j.kind === 'trim'); if (!job) throw new Error('This trim is no longer there.');
+  const { state, message, done, result, error } = job; return { state, message, done, result, error };
+});
+ipcMain.handle('trim-cancel', (_, key) => claudeSource.cancel(key));
+ipcMain.handle('show-file', (_, key) => { const job = claudeSource.jobs().find(j => j.key === key); if (job?.result?.xml) shell.showItemInFolder(job.result.xml); });
 
 async function playerFor(id, source) {
   for (const directory of new Set([transcriptDirectory(id), source])) {
@@ -508,14 +675,60 @@ ipcMain.handle('link-recording', async (_, id) => {
   return playerFor(id, source);
 });
 
-ipcMain.handle('save-edits', async (_, { id, lines }) => {
+// Typed words only have a guessed time until the engine has found them in the sound. Returns the lines with real times;
+// words it could not find keep their guess, marked "est".
+async function measureTimes(id, lines) {
+  if (!Model.guessed(lines)) return lines;
+  const source = await sourceDirectory(id), result = await readJson(path.join(source, 'result.json'));
+  let audio = null;
+  for (const file of [path.join(transcriptDirectory(id), 'audio.webm'), path.join(source, 'audio.webm'), result.source]) {
+    if (!audio && typeof file === 'string' && await fs.promises.stat(file).catch(() => null)) audio = file;
+  }
+  if (!audio) return lines;
+  const words = lines.flatMap(line => line.words.map(({ t, s, e, est }) => ({ t, s, e, ...(est ? { est } : {}) })));
+  const folder = await fs.promises.mkdtemp(path.join(app.getPath('temp'), 'whale-times-')), file = path.join(folder, 'words.json');
+  try {
+    await fs.promises.writeFile(file, JSON.stringify(words));
+    const { times } = await runEngine(['--file', audio, '--outdir', folder, '--language', result.language || 'auto', '--time-edits', file,
+      ...(activeTranscriptions ? ['--device', 'cpu'] : [])]).finished;       // never next to a transcription on the same graphics card
+    return Model.retimed(lines, times);
+  } finally { await fs.promises.rm(folder, { recursive: true, force: true }).catch(() => {}); }
+}
+ipcMain.handle('measure-times', (_, { id, lines }) => { checkLines(lines); return measureTimes(id, lines); });
+
+// Every time a transcript is opened and changed, the text from before stays as an earlier version. Nothing is overwritten for good.
+const versionFile = /^edits-(\d{13})\.json$/, lastSession = new Map();
+async function keepVersion(id) {
+  const directory = transcriptDirectory(id), file = path.join(directory, 'edits.json');
+  let at = Math.round((await fs.promises.stat(file).catch(() => null))?.mtimeMs || 0);
+  while (at) {
+    try { return await fs.promises.copyFile(file, path.join(directory, `edits-${at}.json`), fs.constants.COPYFILE_EXCL); }
+    catch (error) { if (error.code !== 'EEXIST') throw error; at++; }
+  }
+}
+ipcMain.handle('list-versions', async (_, id) => {
+  const names = await fs.promises.readdir(transcriptDirectory(id)).catch(() => []);
+  return names.map(name => Number(versionFile.exec(name)?.[1])).filter(Boolean).sort((a, b) => b - a);
+});
+ipcMain.handle('read-version', async (_, { id, at }) => {
+  if (!Number.isSafeInteger(at)) throw new Error('Invalid version.');
+  const edits = await readJson(path.join(transcriptDirectory(id), `edits-${at}.json`));
+  if (edits.version >= 3) return edits.lines;
+  return Model.markGuesses(edits.lines, Model.fromResult(await readJson(path.join(await sourceDirectory(id), 'result.json'))));
+});
+
+function checkLines(lines) {
   const time = n => typeof n === 'number' && Number.isFinite(n);
   if (!Array.isArray(lines) || lines.length > 100000 || lines.some(line => !time(line?.start) || !time(line.end) ||
       !(line.speaker === null || (typeof line.speaker === 'string' && line.speaker.length <= 80)) || !Array.isArray(line.words) ||
       line.words.some(w => typeof w?.t !== 'string' || !time(w.s) || !time(w.e)))) throw new Error('Invalid edits.');
+}
+ipcMain.handle('save-edits', async (_, { id, lines, session }) => {
+  checkLines(lines);
   const directory = transcriptDirectory(id);
   await fs.promises.mkdir(directory, { recursive: true });
-  await writeAtomically(path.join(directory, 'edits.json'), JSON.stringify({ version: 2, saved: Date.now(), lines }));
+  if (lastSession.get(id) !== session) { await keepVersion(id); lastSession.set(id, session); }
+  await writeAtomically(path.join(directory, 'edits.json'), JSON.stringify({ version: 3, saved: Date.now(), lines }));
 });
 
 // Going back to the original keeps the edited version next to it.

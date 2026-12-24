@@ -4,14 +4,15 @@
   const clean = text => String(text ?? '').replace(/\s+/g, ' ').trim();
   const keyOf = text => text.toLowerCase().replace(/[^\p{L}\p{N}\p{M}]+/gu, '');
 
-  // Spread words over a time range by length, for text that has no word times.
+  // Spread words over a time range by length, for text that has no word times. est: the time is a guess until the engine has
+  // measured it (see retimed).
   function spread(texts, start, end) {
     const total = texts.reduce((sum, t) => sum + t.length + 1, 0) || 1;
     let at = start;
     return texts.map(t => {
       const from = at;
       at += (end - start) * (t.length + 1) / total;
-      return { t, s: from, e: at };
+      return { t, s: from, e: at, est: true };
     });
   }
 
@@ -135,6 +136,31 @@
     return at ? [Math.max(from, at[0]), Math.max(from, side === 'before' || next ? Math.min(to, at[1]) : at[1])] : [from, Math.max(from, to)];
   }
 
+  // Every spot that needs a check, in reading order. The key stays the same as long as the spot itself does not change,
+  // so an answer given for it can never land on other words.
+  function spots(lines) {
+    const out = [], used = new Map();
+    const add = (line, index, missed, at, current, other, count) => {
+      let hash = 2166136261;
+      for (const c of [missed || 'word', Math.round(at * 1000), current, other ?? '\u0001'].join('\u0000')) hash = Math.imul(hash ^ c.codePointAt(0), 16777619) >>> 0;
+      const base = hash.toString(36), same = used.get(base) || 0; used.set(base, same + 1);
+      out.push({ key: same ? `${base}-${same}` : base, line, index, ...(missed ? { missed } : { count }), at, current, other });
+    };
+    lines.forEach((line, l) => {
+      let group = null;
+      line.words.forEach((w, i) => {
+        if (w.before !== undefined) add(l, i, 'before', missedSpan(line, i, 'before')[0], '', w.before);
+        if (w.low && w.g !== group) {
+          let end = i; while (line.words[end]?.low && line.words[end].g === w.g) end++;
+          add(l, i, undefined, w.s, line.words.slice(i, end).map(x => x.t).join(' '), w.alt, end - i);
+        }
+        group = w.low ? w.g : null;
+        if (w.missed !== undefined) add(l, i, 'missed', missedSpan(line, i)[0], '', w.missed);
+      });
+    });
+    return out;
+  }
+
   function find(lines, query, { matchCase = false, whole = false } = {}) {
     const wanted = matchCase ? query : query.toLowerCase();
     if (!wanted.trim()) return [];
@@ -222,15 +248,54 @@
   const toTxt = (lines, { times = false, speakers = true } = {}) => lines.map((line, i) =>
     (times ? `[${clock(line.start)}] ` : '') + (speakers && line.speaker && line.speaker !== lines[i - 1]?.speaker ? line.speaker + ': ' : '') + text(line)).join('\n') + '\n';
 
+  // Edits saved before version 0.2.7 do not say which times are guesses: a time the engine never gave is one.
+  function markGuesses(lines, original) {
+    const place = w => [w.s, w.e, keyOf(w.t) || w.t].join('/'), known = new Set(original.flatMap(line => line.words.filter(w => !w.est).map(place)));
+    return lines.map(line => ({ ...line, words: line.words.map(w => w.est || known.has(place(w)) ? w : { ...w, est: true }) }));
+  }
+
+  const guessed = lines => lines.some(line => line.words.some(w => w.est));
+
+  // Put measured times ([[start, end] or null], one per word) on the words that only had a guess. Other words stay as they are.
+  function retimed(lines, times) {
+    let k = 0;
+    return lines.map(line => {
+      let changed = false;
+      const words = line.words.map(w => {
+        const at = times[k++];
+        if (!w.est || !at) return w;
+        const { est, ...rest } = w; changed = true;
+        return { ...rest, s: at[0], e: at[1] };
+      });
+      return changed ? withWords(line, words) : line;
+    });
+  }
+
+  // Times that can be used as they are: every word lasts a moment, none starts before the last one ended.
+  // The aligner works in steps of 80 ms, so it gives a quick "the" no length at all; it gets a sliver of its neighbour.
+  const SHORT = .06;
+  function steady(lines) {
+    const all = lines.map(line => ({ ...line, words: line.words.map(w => ({ ...w })) }));
+    const words = all.flatMap(line => line.words.map(w => [w, line.speaker]));      // two people may really talk at the same time
+    const beside = (i, step) => words[i + step]?.[1] === words[i][1] ? words[i + step]?.[0] : undefined;
+    words.forEach(([w], i) => {
+      const next = beside(i, 1), last = beside(i, -1);
+      if (last && w.s < last.e) w.s = last.e;
+      if (w.e < w.s + SHORT) w.e = Math.max(w.s + .02, next ? Math.min(w.s + SHORT, Math.max(next.s, next.e - SHORT)) : w.s + SHORT);
+      if (next && w.e > next.s && next.s - w.s >= SHORT) w.e = next.s;
+    });
+    return all.map(line => line.words.length ? withWords(line, line.words) : line);
+  }
+
   const round = n => Math.round(n * 1000) / 1000;
   const toJson = (lines, info = {}) => JSON.stringify({
     ...info,
-    segments: lines.map(line => ({
+    segments: steady(lines).map(line => ({
       start: round(line.start), end: round(line.end), ...(line.speaker ? { speaker: line.speaker } : {}), text: text(line),
-      words: line.words.map(w => ({ word: w.t, start: round(w.s), end: round(w.e), ...(w.low ? { uncertain: true } : {}) }))
+      words: line.words.map(w => ({ word: w.t, start: round(w.s), end: round(w.e), ...(w.low ? { uncertain: true } : {}), ...(w.est ? { estimated: true } : {}) }))
     }))
   }, null, 2) + '\n';
 
-  const api = { fromResult, text, retext, settle, settleMissed, missedSpan, find, replaceHits, offsets, clock, stamp, captions, toSrt, toTxt, toJson, withWords, newId, DEFAULTS };
+  const api = { fromResult, text, retext, settle, settleMissed, missedSpan, spots, find, replaceHits, offsets, clock, stamp, captions, toSrt, toTxt, toJson, markGuesses, guessed, retimed, steady, withWords, newId, DEFAULTS };
   if (typeof module !== 'undefined') module.exports = api; else root.Model = api;
 })(this);

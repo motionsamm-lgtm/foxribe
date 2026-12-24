@@ -74,6 +74,23 @@ class WhisperWorker:
                     raise
                 print(f'{device}/{precision} failed: {error}', file=sys.stderr)
 
+    def time_clips(self, command):
+        """Times for text that is already known, for languages without the exact aligner or without a graphics card."""
+        from gpu import expose_nvidia_runtime
+        expose_nvidia_runtime()
+        from whisper_asr import Whisper
+        job = self.job
+        for device, precision in [('cpu', 'int8')] if job.get('device') == 'cpu' else [('cuda', 'float16'), ('cuda', 'int8_float16'), ('cpu', 'int8')]:
+            try:
+                engine = Whisper(job['model'], device, precision)
+                sounds = [cut(self.audio, c['start'], c['end']) for c in command['clips']]
+                language = engine.detect_language(sounds[:6]) if job['language'] == 'auto' else job['language']
+                return [engine.time_words(sound, language, c['words']) for sound, c in zip(sounds, command['clips'])]
+            except Exception as error:
+                if device == 'cpu':
+                    raise
+                print(f'{device}/{precision} failed: {error}', file=sys.stderr)
+
     def park(self, _):
         self.engine.model.model.unload_model(to_cpu=True); return True
 
@@ -87,6 +104,8 @@ class WhisperWorker:
 
 class QwenWorker:
     def __init__(self, job, audio):
+        from gpu import borrow_nvidia_runtime
+        borrow_nvidia_runtime()
         from qwen_asr_local import Qwen
         import transformers.models.qwen3_asr.modeling_qwen3_asr   # slow import, done while the first model listens
         self.engine = Qwen(job, audio, emit)

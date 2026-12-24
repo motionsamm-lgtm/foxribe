@@ -1,10 +1,11 @@
 name: Build Whale Local for Windows
 
+# A version tag builds the installer and publishes it as a pre-release. Started by hand, it only builds.
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
 
 permissions:
   contents: write
@@ -12,9 +13,17 @@ permissions:
 jobs:
   build-windows-x64:
     runs-on: windows-latest
+    timeout-minutes: 90
     steps:
       - name: Check out source
         uses: actions/checkout@v4
+
+      - name: Check that the tag and the version agree
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "package.json says $version, the tag says $env:GITHUB_REF_NAME." }
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -34,7 +43,7 @@ jobs:
         shell: pwsh
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r engine/requirements.txt -c engine/constraints.txt pyinstaller==6.22.3
+          python -m pip install -r engine/requirements.txt -c engine/constraints.txt pyinstaller==6.22.3 pefile==2024.8.26 ziglang==0.15.1
           if ($LASTEXITCODE -ne 0) { throw 'Installing the engine packages failed.' }
           python scripts/build_engine.py
           if ($LASTEXITCODE -ne 0) { throw 'Building or checking the engine failed.' }
@@ -49,44 +58,47 @@ jobs:
           & $electronInstaller --no
           if ($LASTEXITCODE -ne 0) { throw 'Electron runtime download failed.' }
 
-      - name: Set the build version
+      - name: Run the tests
         shell: pwsh
         run: |
-          $manifest = Get-Content package.json -Raw | ConvertFrom-Json
-          $parts = $manifest.version.Split('.')
-          $version = "$($parts[0]).$($parts[1]).$env:GITHUB_RUN_NUMBER"
-          npm version $version --no-git-tag-version --allow-same-version
-          if ($LASTEXITCODE -ne 0) { throw 'Could not set the build version.' }
+          foreach ($test in 'test_model', 'test_cuts', 'test_claude', 'test_connect', 'test_storage') {
+            node "bench/$test.js"
+            if ($LASTEXITCODE -ne 0) { throw "$test failed." }
+          }
+          python bench/test_packs.py
+          if ($LASTEXITCODE -ne 0) { throw 'The download test failed.' }
 
       - name: Build installer
         shell: pwsh
         run: |
-          node bench/test_model.js
-          if ($LASTEXITCODE -ne 0) { throw 'The transcript model test failed.' }
           npm run dist:win
           if ($LASTEXITCODE -ne 0) { throw 'Building the installer failed.' }
           $installer = Get-ChildItem release -Filter 'Whale-Local-Setup-*-x64.exe' | Select-Object -First 1
           if (-not $installer -or $installer.Length -ge 2GB) { throw 'The installer is missing or 2 GB or larger, which GitHub does not accept.' }
+          $hash = (Get-FileHash $installer.FullName -Algorithm SHA256).Hash.ToLower()
+          "$hash  $($installer.Name)" | Out-File "$($installer.FullName).sha256" -Encoding ascii
 
-      - name: Upload installer artifact
+      - name: Keep the installer with this run
         uses: actions/upload-artifact@v4
         with:
           name: Whale-Local-Windows-x64
-          path: release/Whale-Local-Setup-*-x64.exe
+          path: |
+            release/Whale-Local-Setup-*-x64.exe
+            release/Whale-Local-Setup-*-x64.exe.sha256
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 7
 
-      - name: Publish update files and installer as a GitHub release
+      - name: Publish as a pre-release
+        if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $manifest = Get-Content package.json -Raw | ConvertFrom-Json
-          $tag = "v$($manifest.version)"
-          $assets = @(Get-ChildItem 'release' -File | Where-Object { $_.Name -match 'Whale-Local-Setup-.*\.exe$|\.blockmap$|^latest\.yml$' } | ForEach-Object { $_.FullName })
-          if ($assets.Count -lt 2) { throw 'Installer and updater metadata were not generated.' }
-          gh release create $tag $assets --title "Whale Local $($manifest.version)" --generate-notes --latest
-          if ($LASTEXITCODE -ne 0) {
-            gh release upload $tag $assets --clobber
-            if ($LASTEXITCODE -ne 0) { throw 'Could not publish the release assets.' }
-          }
+          $assets = @(Get-ChildItem 'release' -File | Where-Object { $_.Name -match '^Whale-Local-Setup-.*\.exe(\.blockmap|\.sha256)?$|^latest\.yml$' } | ForEach-Object { $_.FullName })
+          if ($assets.Count -ne 4) { throw "Expected the installer, its block map, its checksum and latest.yml. Found: $assets" }
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $log = (Get-Content CHANGELOG.md -Raw) -replace "`r", ''
+          $notes = [regex]::Match($log, "(?ms)^## $([regex]::Escape($version))\s*\n(.*?)(?=^## |\z)").Groups[1].Value.Trim()
+          "$notes`n`nWindows shows an ""unknown publisher"" warning because the installer is not signed. Choose **More info**, then **Run anyway**. The ``.sha256`` file is the checksum." | Out-File notes.md -Encoding utf8
+          gh release create $env:GITHUB_REF_NAME $assets --title "Whale Local $version" --notes-file notes.md --prerelease --verify-tag
+          if ($LASTEXITCODE -ne 0) { throw 'Could not publish the pre-release.' }

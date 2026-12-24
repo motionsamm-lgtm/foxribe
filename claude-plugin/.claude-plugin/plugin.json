@@ -1,0 +1,10 @@
+{
+  "name": "whale-local",
+  "version": "0.3.0",
+  "description": "Teaches Claude to transcribe, check, search and trim recordings with the Whale Local app for Windows.",
+  "author": { "name": "motionsamm-lgtm" },
+  "homepage": "https://github.com/motionsamm-lgtm/whale-local-transcriber",
+  "repository": "https://github.com/motionsamm-lgtm/whale-local-transcriber",
+  "license": "MIT",
+  "keywords": ["transcription", "subtitles", "premiere", "local"]
+}

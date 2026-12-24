@@ -32,4 +32,13 @@ for (const o of [{ maxChars: 20, maxLines: 1 }, { maxWords: 3 }, { maxChars: 32,
 assert.match(M.toSrt(L, {}, true), /^1\n00:00:00,000 --> 00:00:02,150\nSpeaker 1: Hello big world\.\n\n2\n/);
 assert.equal(M.toTxt(L, { times: true }).split('\n')[1], '[0:03] Speaker 2: the the cat sat');
 assert.equal(JSON.parse(M.toJson(L)).segments[1].words[1].start, 3.4);
+// Word times: typed words are marked as guesses until measured, and an export never has a word without length or out of order.
+{
+  const w = (text, start, end) => ({ text, start, end }), [line] = M.fromResult({ chunks: [{ start: 0, end: 3, words: [w('a', 0, .5), w('b', .5, .5), w('c', .5, 1), w('d', .95, 1.4)] }] });
+  const typed = M.retext(line, 'a b new c d'); assert(M.guessed([typed]) && !M.guessed([line])); assert.equal(typed.words.filter(x => x.est).length, 1);
+  const timed = M.retimed([typed], [[9, 9], [9, 9], [.6, .7], [9, 9], [9, 9]]); assert(!M.guessed(timed)); assert.deepEqual(timed[0].words.map(x => x.s), [0, .5, .6, .5, .95]);
+  const words = lines => JSON.parse(M.toJson(lines)).segments.flatMap(x => x.words); assert(words([typed]).some(x => x.estimated)); assert(!words(timed).some(x => x.estimated));
+  words([line]).forEach((x, i, all) => assert(x.end > x.start && (!i || x.start >= all[i - 1].end)));
+  const old = [{ ...typed, words: typed.words.map(({ est, ...x }) => x) }]; assert.deepEqual(M.markGuesses(old, [line])[0].words.map(x => Boolean(x.est)), [false, false, true, false, false]);
+}
 console.log('model tests passed');

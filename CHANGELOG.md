@@ -1,0 +1,27 @@
+# Changelog
+
+## 0.3.0
+
+**New**
+- **Trim screen.** Finds retakes, false starts, fillers and long pauses. Tick what should go, listen to the result, and export it for Premiere Pro (beta). Works without Claude.
+- **Claude from Settings.** Connect Claude Code or the Claude desktop app with one button. Off by default. Your Claude settings are backed up and your other connections stay.
+- **Claude can do more:** transcribe, search, export and make a trim after you approve the cut list. A plugin for Claude Code is included.
+- **Automatic backups** of your transcripts, edits and settings. The last 5 are kept.
+
+**Better**
+- Transcripts and settings moved out of a cache folder that cleaning tools can empty, into a permanent one. They are copied and compared first, and the old copy stays.
+- The second model needs 7.3 GB instead of 8.6 GB. Models that are already on your PC are not downloaded again.
+- Downloads use several connections, replace slow ones, and go on after a lost connection, a restart or a power cut. You see the size first, and the real speed and time left.
+- The modes are now called **Best**, **Balanced** and **Fast**. They were Whale, Dolphin and Cheetah.
+- Clear messages for PCs without an NVIDIA card or with little graphics memory, and for full drives, damaged files and lost connections.
+- New releases come out only on purpose, with a checksum.
+
+## 0.2
+
+- A second model checks the first one, and doubtful words are marked.
+- A new editor with playback, search and replace, undo and speaker names.
+- Names lists, themes, several people, and word times in every export.
+
+## 0.1
+
+- First version.

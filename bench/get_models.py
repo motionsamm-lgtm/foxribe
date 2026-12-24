@@ -4,7 +4,7 @@ from pathlib import Path
 os.environ['HF_HUB_DISABLE_XET'] = '1'; os.environ['HF_HUB_DISABLE_PROGRESS_BARS'] = '1'
 os.environ.setdefault('HF_HOME', str(Path(__file__).resolve().parent.parent / 'models/hf'))
 from huggingface_hub import snapshot_download
-# large-v3 and Qwen for Whale, the aligner for word times, turbo for Cheetah.
+# large-v3 and Qwen for Best, the aligner for word times, turbo for Fast.
 DEFAULT = ['mobiuslabsgmbh/faster-whisper-large-v3-turbo', 'Qwen/Qwen3-ASR-1.7B-hf', 'Qwen/Qwen3-ForcedAligner-0.6B-hf', 'Systran/faster-whisper-large-v3']
 for repo in sys.argv[1:] or DEFAULT:
     for attempt in range(5):

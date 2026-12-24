@@ -1,0 +1,29 @@
+name: Something is wrong
+description: Report a problem with Whale Local
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "This page is public. Please leave out private recordings, transcripts and names."
+  - type: textarea
+    id: what
+    attributes: { label: What happened?, description: What did you do, what did you expect, and what did you see? Copy the message from the app if there was one. }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: Version of Whale Local, description: "Settings, Updates", placeholder: 0.3.0 }
+    validations: { required: true }
+  - type: dropdown
+    id: windows
+    attributes: { label: Windows, options: [Windows 11, Windows 10] }
+    validations: { required: true }
+  - type: input
+    id: card
+    attributes: { label: Graphics card and its memory, placeholder: NVIDIA RTX 3060 12 GB, or none }
+    validations: { required: true }
+  - type: dropdown
+    id: part
+    attributes: { label: Where?, options: [Installing, Downloading the models, Transcribing, Editing or exporting, Trim, Claude, Updating, Something else] }
+  - type: textarea
+    id: file
+    attributes: { label: About the recording, description: "Type, length, language and number of speakers. Not the recording itself." }

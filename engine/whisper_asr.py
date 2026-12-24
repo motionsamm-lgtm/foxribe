@@ -87,6 +87,23 @@ class Whisper:
             out.append(dict(text=text.strip(), start=float(w['start']), end=float(w['end']), prob=float(w['probability'])))
         return out
 
+    def time_words(self, audio, language, words):
+        """[(start, end)] for words that are already known, in seconds within this clip."""
+        encoded, frames = self._encode(audio)
+        tok = self._tokenizer(language)
+        glue = '' if language in NO_SPACES else ' '
+        tokens = tok.encode(' ' + glue.join(words))[:440]
+        found, at, spans = self.model.find_alignment(tok, [tokens], encoded, frames)[0], 0, []
+        for w in found:                            # where each piece sits in the text, spaces left out
+            size = len(''.join(w['word'].split()))
+            spans.append((at, at + size, float(w['start']), float(w['end']))); at += size
+        out, at = [], 0
+        for word in words:
+            size = len(''.join(word.split()))
+            mine = [s for s in spans if s[0] < at + size and s[1] > at]
+            out.append((mine[0][2], mine[-1][3]) if mine else None); at += size
+        return out
+
     def long_listen(self, audio, language, progress, beam=5):
         """faster-whisper's own loop over the whole recording. Returns (language, lines of timed words).
 

@@ -3,7 +3,7 @@
 class Reader {
   constructor({ list, scroller, popover, player, onChange, onMessage }) {
     Object.assign(this, { list, scroller, popover, player, onChange, onMessage });
-    this.lines = []; this.past = []; this.future = []; this.nodes = new Map(); this.doubt = null; this.hits = []; this.hit = -1;
+    this.lines = []; this.claude = {}; this.past = []; this.future = []; this.nodes = new Map(); this.doubt = null; this.hits = []; this.hit = -1;
     this.active = null; this.follow = true; this.editing = null;
     list.addEventListener('click', e => this.click(e));
     list.addEventListener('dblclick', e => { const line = e.target.closest('li'); if (line && !e.target.closest('.who')) this.edit(line, e); });
@@ -12,7 +12,8 @@ class Reader {
     scroller.addEventListener('scroll', () => { if (this.anchor) this.place(this.anchor); }, { passive: true });
   }
 
-  open(lines) {
+  open(lines, claude = {}) {
+    this.claude = claude;
     this.finishEdit(false); this.closePopover();
     this.lines = lines; this.past = []; this.future = []; this.doubt = null; this.hits = []; this.hit = -1; this.active = null;
     this.nodes.clear(); this.list.textContent = ''; this.render(); this.scroller.scrollTop = 0;
@@ -37,7 +38,7 @@ class Reader {
     for (const [id, entry] of this.nodes) if (!seen.has(id)) { entry.node.remove(); this.nodes.delete(id); }
     this.times = this.lines.flatMap((line, l) => line.words.map((w, i) => [w.s, w.e, l, i]));
     this.active = null; this.paintHits();
-    this.player.setMarks(this.doubts().map(d => d.at));
+    const doubts = this.doubts(); this.player.setMarks(doubts.map(d => d.at)); this.paintClaude(doubts);
   }
 
   build(line, showWho) {
@@ -59,6 +60,14 @@ class Reader {
     body.append(p); node.append(time, body);
     return node;
   }
+
+  // Claude's suggestions only add a sign and a line in the popover. The text stays as it is until the user decides.
+  setClaude(picks) { this.claude = picks; this.paintClaude(this.doubts()); if (this.doubt) this.showDoubt(this.doubt); }
+  paintClaude(doubts) {
+    for (const node of this.list.querySelectorAll('.advised')) node.classList.remove('advised');
+    for (const d of doubts) if (['keep', 'other'].includes(this.claude[d.key]?.pick)) this.doubtNode(d)?.classList.add('advised');
+  }
+  doubtNode(d) { return d.missed ? this.nodes.get(this.lines[d.line].id)?.node.querySelector(`.missed[data-i="${d.index}"][data-side="${d.missed}"]`) : this.wordNode(d.line, d.index); }
 
   gapMark(i, side, text) {
     const mark = document.createElement('button'); mark.className = 'missed'; mark.dataset.i = i; mark.dataset.side = side; mark.textContent = '+'; mark.tabIndex = -1;
@@ -113,6 +122,8 @@ class Reader {
     this.future = []; this.lines = lines; this.render(); this.onChange();
     if (note) this.onMessage(note);
   }
+  // Better times for the same words: not a step to undo.
+  setTimes(lines) { this.lines = lines; this.render(); this.onChange(); }
   change(l, line, note) { this.apply(line ? this.lines.with(l, line) : this.lines.toSpliced(l, 1), note); }
   undo() { this.finishEdit(false); this.closePopover(); if (!this.past.length) return; this.future.push(this.lines); this.lines = this.past.pop(); this.render(); this.onChange(); }
   redo() { this.finishEdit(false); this.closePopover(); if (!this.future.length) return; this.past.push(this.lines); this.lines = this.future.pop(); this.render(); this.onChange(); }
@@ -148,19 +159,7 @@ class Reader {
   }
 
   // ---- doubtful words ----
-  doubts() {
-    const out = [];
-    this.lines.forEach((line, l) => {
-      let group = null;
-      line.words.forEach((w, i) => {
-        if (w.before !== undefined) out.push({ line: l, index: i, missed: 'before', at: Model.missedSpan(line, i, 'before')[0] });
-        if (w.low && w.g !== group) out.push({ line: l, index: i, at: w.s });
-        group = w.low ? w.g : null;
-        if (w.missed !== undefined) out.push({ line: l, index: i, missed: 'missed', at: Model.missedSpan(line, i)[0] });
-      });
-    });
-    return out;
-  }
+  doubts() { return Model.spots(this.lines); }
   stepDoubt(direction) {
     const all = this.doubts(); if (!all.length) { this.closePopover(); return this.onMessage('Nothing left to check.'); }
     // Several marks can share one moment, so step by place in the text while a mark is open.
@@ -171,7 +170,7 @@ class Reader {
     this.player.seek(Math.max(0, next.at - .001)); this.showDoubt(next);
   }
   showDoubt(d) {
-    const line = this.lines[d.line], word = line.words[d.index], node = d.missed ? this.nodes.get(line.id)?.node.querySelector(`.missed[data-i="${d.index}"][data-side="${d.missed}"]`) : this.wordNode(d.line, d.index);
+    const line = this.lines[d.line], word = line.words[d.index], node = this.doubtNode(d);
     this.markDoubt(false); this.reveal(node, true);
     this.doubt = { ...d, at: d.missed ? Model.missedSpan(line, d.index, d.missed)[0] : word.s }; this.markDoubt(true);
     const box = this.popover; box.textContent = '';
@@ -189,7 +188,18 @@ class Reader {
     else { say.append('The other model heard ', bold(word.alt)); add('Use it', 'A', () => this.settleDoubt(true), true); add('Keep mine', 'K', () => this.settleDoubt(false)); }
     const replay = document.createElement('button'); replay.className = 'text-button'; replay.textContent = 'Hear it'; const k = document.createElement('kbd'); k.textContent = 'R'; replay.append(k);
     replay.onclick = () => this.replay(); if (this.player.loaded) act.append(replay);
-    box.append(say, act); this.place(node);
+    const g = word.g, spot = this.doubts().find(s => s.line === d.line && (d.missed ? s.missed === d.missed && s.index === d.index : !s.missed && line.words[s.index].g === g));
+    const advice = this.claude[spot?.key]; box.append(say);
+    if (advice) {
+      const note = document.createElement('p'); note.className = 'advice';
+      const pick = { keep: d.missed ? 'nothing is missing' : 'keep what is written', other: d.missed ? 'add it' : word.alt === '' ? 'remove it' : 'use the other version', unsure: 'not sure' }[advice.pick];
+      note.append('Claude suggests: ', bold(pick)); if (advice.pick === 'unsure') note.firstChild.textContent = 'Claude: ';
+      if (advice.reason) note.append('. ' + advice.reason);
+      box.append(note);
+      const wanted = { keep: 'K', other: 'A' }[advice.pick], buttons = [...act.children].filter(b => b.querySelector('kbd')?.textContent !== 'R');
+      if (wanted) for (const b of buttons) b.classList.toggle('primary', b.querySelector('kbd')?.textContent === wanted);
+    }
+    box.append(act); this.place(node);
     function bold(text) { const b = document.createElement('b'); b.textContent = text; b.dir = 'auto'; return b; }
   }
   markDoubt(on) {

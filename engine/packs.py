@@ -3,9 +3,8 @@
 The installer stays small and works without any of this file's downloads being complete:
   large-v3 / large-v3-turbo   what Whisper itself needs
   second                      Python + PyTorch + Qwen3-ASR + its aligner, run as a separate program
-pack.json holds every address, size and checksum (scripts/make_pack.py writes it). Files keep a .part copy while they
-download, so a stopped download goes on where it was."""
-import hashlib, json, os, shutil, sys, time, zipfile
+pack.json holds every address, size and checksum (scripts/make_pack.py writes it). download.py fetches them."""
+import json, os, shutil, struct, sys, time, zipfile, zlib
 from pathlib import Path
 
 FROZEN = getattr(sys, 'frozen', False)
@@ -50,8 +49,11 @@ def second_python():
     """The program that runs the second model, or None when it is not installed yet."""
     if not FROZEN and not os.environ.get('WHALE_HOME'):
         return sys.executable
-    folder = HOME / 'Second' / pack()['version']
-    return str(folder / 'python.exe') if (folder / 'ready').is_file() and (folder / 'python.exe').is_file() else None
+    for version in (pack()['version'], *pack().get('also', [])):          # 'also': earlier installations with the same packages
+        folder = HOME / 'Second' / version
+        if (folder / 'ready').is_file() and (folder / 'python.exe').is_file():
+            return str(folder / 'python.exe')
+    return None
 
 
 def ready(part):
@@ -68,6 +70,23 @@ def has_card():
         return False
 
 
+def card_memory():
+    """Bytes of memory on the biggest NVIDIA card, 0 when that cannot be told."""
+    try:
+        import ctypes
+        nvml = ctypes.WinDLL(str(Path(os.environ.get('SystemRoot', 'C:/Windows')) / 'System32' / 'nvml.dll'))
+        if nvml.nvmlInit_v2():
+            return 0
+        count, best = ctypes.c_uint(), 0; nvml.nvmlDeviceGetCount_v2(ctypes.byref(count))
+        for n in range(count.value):
+            card, memory = ctypes.c_void_p(), (ctypes.c_ulonglong * 3)()
+            if not nvml.nvmlDeviceGetHandleByIndex_v2(n, ctypes.byref(card)) and not nvml.nvmlDeviceGetMemoryInfo(card, memory):
+                best = max(best, memory[0])
+        nvml.nvmlShutdown(); return best
+    except (OSError, AttributeError):
+        return 0
+
+
 def tasks(part):
     """[(label, files, folder)] still to download for one part."""
     models = [ASR, ALIGN] if part == 'second' else [part]
@@ -78,60 +97,39 @@ def tasks(part):
     return out + [(LABEL[m], pack()['models'][m]['files'], HOME / 'Models' / m.split('/')[-1]) for m in models if not model_path(m)]
 
 
-def status():
-    return dict(card=has_card(), parts={p: dict(ready=ready(p), size=sum(f['size'] for _, files, _ in tasks(p) for f in files))
-                                       for p in ('large-v3', 'large-v3-turbo', 'second')})
-
-
-# ---- Downloading ---------------------------------------------------------------------------------
 def held(folder, f):
-    """Bytes of this file that are already on disk."""
-    whole, part = folder / f['path'], folder / (f['path'] + '.part')
-    if whole.is_file() and whole.stat().st_size == f['size']:
-        return f['size']
-    return min(part.stat().st_size, f['size']) if part.is_file() else 0
+    from download import File
+    return File(f, folder).held()
 
 
-def fetch(f, folder, tick):
-    """One file, resumed where it stopped and checked against its checksum."""
-    import requests
-    whole = folder / f['path']; part = folder / (f['path'] + '.part')
-    if whole.is_file() and whole.stat().st_size == f['size']:
-        return
-    whole.parent.mkdir(parents=True, exist_ok=True)
-    failures, restarted = 0, False
-    while True:
-        have = part.stat().st_size if part.is_file() else 0
-        if have > f['size']:
-            part.unlink(); have = 0
-        try:
-            if have < f['size']:
-                with requests.get(f['url'], headers={'Range': f'bytes={have}-', 'Accept-Encoding': 'identity'} if have else {'Accept-Encoding': 'identity'},
-                                  stream=True, timeout=(15, 30)) as r:
-                    if r.status_code in (401, 403, 404, 410):
-                        raise SetupError(f'{f["path"]} is no longer available at its address (error {r.status_code}). Please update Whale Local.')
-                    r.raise_for_status()
-                    resumed = have and r.status_code == 206
-                    with open(part, 'ab' if resumed else 'wb') as out:
-                        for block in r.iter_content(1 << 20):
-                            out.write(block); failures = 0; tick()
-            if part.stat().st_size < f['size']:
-                raise requests.ConnectionError('The connection closed early.')
-        except requests.RequestException as error:
-            failures += 1
-            if failures > 6:
-                raise SetupError('The download stopped because the internet connection was lost. Try again and it goes on from here.') from error
-            tick(f'Connection lost, trying again ({failures} of 6)'); time.sleep(min(20, 2 ** failures)); continue
-        digest = hashlib.sha256()
-        with open(part, 'rb') as done:
-            while block := done.read(1 << 22):
-                digest.update(block); tick()
-        if digest.hexdigest() == f['sha256']:
-            os.replace(part, whole); return
-        part.unlink()
-        if restarted:
-            raise SetupError(f'{f["path"]} arrived damaged twice. Check the internet connection and try again.')
-        restarted = True
+def status():
+    parts = {}
+    for p in ('large-v3', 'large-v3-turbo', 'second'):
+        todo = tasks(p)
+        parts[p] = dict(ready=ready(p), size=sum(f['size'] for _, files, _ in todo for f in files), held=sum(held(d, f) for _, files, d in todo for f in files),
+                        room=room(todo))
+    place = HOME
+    while not place.exists():
+        place = place.parent
+    return dict(card=has_card(), memory=card_memory(), parts=parts, free=shutil.disk_usage(place).free, drive=HOME.anchor[:2])
+
+
+def room(todo):
+    """Space this still needs on the drive: what is left to download, and room to unpack."""
+    left = sum(f['size'] for _, files, _ in todo for f in files) - sum(held(d, f) for _, files, d in todo for f in files)
+    return int(left + (4e9 if any(label.endswith('tools') for label, *_ in todo) else 5e8)) if todo else 0
+
+
+# ---- Installing ----------------------------------------------------------------------------------
+def unpack(wheel, members, site, tick):
+    """The files of a wheel of which only some pieces were downloaded."""
+    with open(wheel, 'rb') as f:
+        for name, at, packed, kind, crc in members:
+            f.seek(at); names, extra = struct.unpack('<HH', f.read(30)[26:30]); f.seek(names + extra, 1)
+            data = f.read(packed); data = zlib.decompress(data, -15) if kind == 8 else data
+            if zlib.crc32(data) != crc:
+                raise SetupError('A downloaded file is damaged. Press Try again.')
+            target = site / name; target.parent.mkdir(parents=True, exist_ok=True); target.write_bytes(data); tick()
 
 
 def install_tools(files, folder, tick):
@@ -139,6 +137,8 @@ def install_tools(files, folder, tick):
     final = HOME / 'Second' / pack()['version']; new = final.with_name(final.name + '.new')
     shutil.rmtree(new, ignore_errors=True); site = new / 'Lib' / 'site-packages'; site.mkdir(parents=True)
     for n, f in enumerate(files):
+        if f.get('members'):
+            unpack(folder / f['path'], f['members'], site, tick); continue
         with zipfile.ZipFile(folder / f['path']) as z:
             for item in z.infolist():
                 name, target = item.filename, new if n == 0 else site
@@ -149,7 +149,7 @@ def install_tools(files, folder, tick):
                     if parts[1] not in ('purelib', 'platlib'):
                         continue
                     item.filename = '/'.join(parts[2:])
-                z.extract(item, target); tick('Unpacking the second model tools')
+                z.extract(item, target); tick()
     # Python looks only here, never in packages from another installation.
     next(new.glob('python*._pth')).write_text('python312.zip\n.\nLib/site-packages\n', encoding='utf-8')
     if FROZEN:                                                    # a fresh PC may not have Microsoft's C++ files
@@ -163,37 +163,52 @@ def install_tools(files, folder, tick):
 
 def run(parts, emit):
     import msvcrt
-    HOME.mkdir(parents=True, exist_ok=True)
-    lock = open(HOME / 'setup.lock', 'a+')
+    from download import DownloadError, Offline, fetch_all
+    try:
+        HOME.mkdir(parents=True, exist_ok=True)
+        lock = open(HOME / 'setup.lock', 'a+')
+    except OSError as error:
+        raise SetupError(f'Windows does not allow writing to {HOME}. Check that the drive is there and that no security program blocks Whale Local. ({error.strerror})') from None
     try:
         lock.seek(0); msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
     except OSError:
-        raise SetupError('Another download is already running.') from None
+        raise SetupError('Another download is already running. Close other Whale Local windows, then press Try again.') from None
     for part in parts:
-        todo = tasks(part); total = sum(f['size'] for _, files, _ in todo for f in files); last = [0.0, None]
-        have = sum(held(folder, f) for _, files, folder in todo for f in files)
-        extra = 6e9 if any(label.endswith('tools') for label, *_ in todo) else 5e8      # room to unpack
-        if (free := shutil.disk_usage(HOME).free) < total - have + extra:
-            raise SetupError(f'Not enough space on drive {HOME.anchor[:2]} {(total - have + extra) / 1e9:.0f} GB is needed and {free / 1e9:.0f} GB is free.')
+        todo = tasks(part); total = sum(f['size'] for _, files, _ in todo for f in files); before = 0
+        need, free = room(todo), shutil.disk_usage(HOME).free
+        if free < need:
+            raise SetupError(f'Not enough space on drive {HOME.anchor[:2]} {need / 1e9:.1f} GB is needed and {free / 1e9:.1f} GB is free. Free up {(need - free) / 1e9:.1f} GB, then press Try again.')
         for label, files, folder in todo:
-            def tick(note=None):
-                if time.monotonic() - last[0] < .5 and note == last[1]:
-                    return
-                last[:] = time.monotonic(), note
-                emit(stage='setup', part=part, label=label, note=note, total=total,
-                     done=sum(held(d, f) for _, some, d in todo for f in some))
+            size = sum(f['size'] for f in files); last = [0.0]
+
+            def report(done, speed, lines, note):
+                rest = total - before - done
+                emit(stage='setup', part=part, label=label, note=note, total=total, done=before + done, speed=speed and round(speed), lines=lines,
+                     left=round(rest / speed) if speed and speed > 2e4 else None)
+
+            def tick():
+                if time.monotonic() - last[0] > .5:
+                    last[0] = time.monotonic(); emit(stage='setup', part=part, label=label, note='Unpacking', total=total, done=before + size, speed=None, left=None)
             try:
-                tick()
-                for f in files:
-                    fetch(f, folder, tick)
+                while True:                  # no internet: wait for it instead of giving up
+                    try:
+                        fetch_all(files, folder, report); break
+                    except Offline:
+                        emit(stage='setup', part=part, label=label, note='No internet connection. It goes on by itself when the connection is back', total=total,
+                             done=before + sum(held(folder, f) for f in files), speed=None, left=None)
+                        time.sleep(5)
                 if folder.name == 'downloads':
-                    size = sum(f['size'] for f in files); install_tools(files, folder, tick); todo = [t for t in todo if t[2] != folder]; total -= size
+                    install_tools(files, folder, tick)
                 else:
                     (folder / 'ready').write_text('1')
+                before += size
+            except DownloadError as error:
+                raise SetupError(str(error)) from None
             except PermissionError as error:
-                raise SetupError(f'Windows did not allow writing to {HOME}. An antivirus may be blocking it. ({error.strerror})') from None
+                raise SetupError(f'Windows did not allow writing to {HOME}. An antivirus may be blocking it: allow Whale Local there, then press Try again. ({error.strerror})') from None
             except OSError as error:
-                raise SetupError(f'The download could not be saved: {error.strerror or error}.') from None
+                full = shutil.disk_usage(HOME).free < 2e8
+                raise SetupError(f'Drive {HOME.anchor[:2]} is full. Free up some space, then press Try again.' if full else f'The download could not be saved: {error.strerror or error}. Check the drive, then press Try again.') from None
         if not ready(part):
-            raise SetupError('The download finished but some files are missing. Try again.')
+            raise SetupError('The download finished but some files are missing. Press Try again.')
         emit(stage='setup', part=part, ready=True)

@@ -12,6 +12,7 @@ MODELS = {'large-v3': 'Systran/faster-whisper-large-v3', 'large-v3-turbo': 'mobi
           'Qwen/Qwen3-ASR-1.7B-hf': 'Qwen/Qwen3-ASR-1.7B-hf', 'Qwen/Qwen3-ForcedAligner-0.6B-hf': 'Qwen/Qwen3-ForcedAligner-0.6B-hf'}
 SKIP = re.compile(r'\.md$|\.gitattributes$|\.(png|jpg)$')
 get = requests.Session()
+sys.path.insert(0, str(Path(__file__).resolve().parent)); from pick_wheel import pick
 
 
 def size_of(url):
@@ -33,6 +34,7 @@ def wheels():
         url, sha = x['download_info']['url'], (x['download_info'].get('archive_info', {}).get('hashes') or {}).get('sha256')
         if not sha: sha = hashlib.sha256(get.get(url, timeout=60).content).hexdigest()
         out.append(dict(name=f"{x['metadata']['name']} {x['metadata']['version']}", url=url, size=size_of(url), sha256=sha))
+    out = [pick(w) if w['name'].startswith('torch ') else w for w in out]
     return sorted(out, key=lambda w: w['name'].lower())
 
 

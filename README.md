@@ -1,53 +1,121 @@
-# Whale Local
+<h1 align="center">Whale Local</h1>
+<p align="center">Transcription for Windows that stays on your PC.<br>It listens twice, marks the words it is not sure of, and can cut the retakes out of a recording.</p>
+<p align="center"><a href="https://github.com/motionsamm-lgtm/whale-local-transcriber/releases/latest"><b>Download for Windows</b></a> · <a href="CHANGELOG.md">What's new</a> · <a href="https://github.com/motionsamm-lgtm/whale-local-transcriber/issues/new/choose">Report a problem</a></p>
 
-A Windows desktop prototype for local audio/video transcription with three modes. It uses `faster-whisper` and `Qwen3-ASR`, and downloads the models once. Files are not uploaded by the app.
+![A transcript with the doubtful words underlined](docs/images/transcript.png)
 
-## Setup
+- **Free, no account, no upload.** After one download it works without internet.
+- **Shows its doubts.** Two different speech models listen. Where they disagree, the word is underlined, and you hear it and settle it with one key.
+- **Edits like a text.** Click a word to hear it. Edits save themselves and the original stays.
+- **Exports** TXT, SRT subtitles, and JSON with a time for every word.
+- **Trims.** Finds retakes, false starts, fillers and long pauses, and makes a cut for Premiere Pro (beta).
+- **Works with Claude**, if you want. Off until you turn it on.
 
-1. Install 64-bit Python 3.12 and Node.js on Windows.
-2. Double-click `setup_windows.bat`.
-3. Double-click `start_windows.bat`.
-4. First transcription downloads model weights; leave the app online until the initial model download finishes.
+## Install
 
-## Installable Windows app
+1. Download `Whale-Local-Setup-…-x64.exe` from the [latest release](https://github.com/motionsamm-lgtm/whale-local-transcriber/releases/latest) and open it.
+2. Windows says **"Windows protected your PC"**, unknown publisher. That is because the installer is not signed; a certificate costs money every year. Choose **More info**, then **Run anyway**. You can [check the file](#is-the-installer-safe) first.
+3. Open Whale Local and press **Download**. Drop a recording in. It starts as soon as the first model is there, and the second one comes while you work.
 
-The GitHub Actions workflow at `.github/workflows/windows-installer.yml` builds an x64 NSIS installer. The installer bundles Electron, a PyInstaller-built transcription engine, and CUDA 12/cuDNN 9 runtime libraries, so the installed app does not need Node.js or Python installed separately. It can use a supported NVIDIA GPU and falls back to CPU if CUDA cannot initialize. Whisper downloads model weights the first time each model is selected; the models are several GB in total and remain local afterward. Bundling the GPU runtime makes the installer large.
+Updates install themselves when nothing is being transcribed.
 
-The source code is in the root of the `motionsamm-lgtm/whale-local-transcriber` repository. Every push to `main` builds a new installer, increments the patch version, and publishes the installer plus updater metadata as the latest GitHub Release. You can also run **Actions → Build Whale Local for Windows → Run workflow** manually. The workflow smoke-checks the frozen Python engine before packaging.
+## What you need
 
-Packaged installs check for releases 12 seconds after launch and then every four hours, download updates automatically, and restart to install one when it is ready. If a batch is running, installation waits for every recording in that batch. Running the project from source with `npm start` does not use the updater. Because this prototype is not Authenticode-signed, Windows may show a SmartScreen warning on installation and updates do not carry a publisher signature.  The first install and first model download both need an internet connection; transcription itself stays on the PC.
+| | |
+|---|---|
+| Windows | 10 or 11, 64-bit |
+| Graphics card | NVIDIA with 6 GB or more for **Best**. With less memory, or without an NVIDIA card, it works with one model. On the processor alone it is much slower. |
+| Memory | 16 GB recommended |
+| Installer | about 1.2 GB |
+| First model | 3.1 GB: enough to start |
+| Second model | 7.3 GB, only on PCs that can run it |
+| Quick model | 1.6 GB, only when you use **Fast** |
+| Free space | about 20 GB for everything |
 
-Electron's runtime is installed separately under your Windows user folder, so the app does not need to replace or delete Electron files inside the downloaded project. If the runtime is missing or broken, run `repair_all.bat` to install a fresh copy and launch the app. It does not remove the Python environment or transcripts.
+## Use it
 
-Chromium's session and disk cache are stored under `%LOCALAPPDATA%\WhaleLocal\SessionData`. The app enforces one running instance to prevent Windows cache-file collisions. The interface uses the graphics card for smooth motion; set `WHALE_SOFTWARE_UI=1` if a driver misbehaves.
+1. **Drop in** audio or video. Choose **One voice** or **Several people**.
+2. Choose how: **Best** (two models check each other), **Balanced** (one careful model) or **Fast** (a quick draft).
+3. **Read.** `N` goes to the next doubtful word, `A` takes the other version, `K` keeps yours, `R` plays it. A small **+** marks a spot where a word may be missing.
+4. **Export**, or open **Trim**.
 
-## Whale v2 (this branch)
+A **names list** helps with names and brands: a listed name can only replace a word that sounds like it. Speaker labels are optional.
+More keys: `Space` plays and pauses, `[` and `]` change the speed, `E` edits the line, `Ctrl+F` searches and replaces, `Ctrl+Z` undoes.
 
-Runs from source: `setup_v2.bat` once, then `Open Whale v2.bat`. It keeps its data in `%APPDATA%\whale-local-v2`, lists the installed app's transcripts read-only, and never writes to them. The installer workflow has **not** been updated for the second model yet, so do not merge this branch into `main` before that is done.
+### Trim
 
-## Workspace
+![The Trim screen with a list of retakes, pauses and fillers](docs/images/trim.png)
 
-- **New transcription**: drop recordings, pick a mode, language, names list and speaker labels. The queue shows each step of the work and can be cancelled.
-- **Transcript**: click a word to hear it, double-click a line to edit it. Edits save themselves; the original is always kept and can be restored. Click a speaker name to rename it.
-- **Possible missing words** show as a small **+**. Click it to hear the spot and add the word in one click.
-- **Doubtful words** are underlined. `N` jumps to the next one, `A` takes the other model's version, `K` keeps yours, `R` plays it.
-- Other keys: `Space` play or pause, `[` and `]` speed, arrows skip 3 seconds, `E` edit the current line, `Ctrl+F` search and replace, `Ctrl+Z` / `Ctrl+Y` undo and redo.
-- **Export**: TXT, SRT (characters per line, words and lines per caption) and JSON with a time for every word, all with your edits.
-- **Settings**: six themes or Follow Windows, text size, updates.
+Tick what should go and press **Play the trimmed version** to hear the result. The export moves every cut to a quiet spot in the sound and writes an XML that points to your original recording. Then the app listens to the trimmed version again and tells you if a word was clipped, lost or repeated. In Premiere: **File, Import**.
 
-Speaker detection is optional. It downloads and caches the Sherpa-ONNX speaker models on first use.
+**This export is a beta.** It follows Premiere's format and is checked by tests, but it has hardly been used in real projects. Watch the result once.
 
-## Modes
+## With Claude
 
-- Cheetah: `large-v3-turbo`, one pass.
-- Dolphin: `large-v3`, one pass.
-- Names list: in every mode a listed name can only replace a word that sounds like it.
-- Whale: `large-v3` and `Qwen3-ASR-1.7B` listen separately. Where they differ, both models score both versions against the audio and the better supported one is used; the word is marked for checking. A forced aligner then times every word. Needs an NVIDIA GPU; otherwise, and for languages Qwen does not support (such as Urdu), Whale uses Whisper alone.
+![Claude in the settings](docs/images/claude.png)
 
-How repeats are handled: the recording is cut only at real silences and every piece is transcribed once, so a word cannot be heard twice at a boundary. A repeated word or line is removed only when the audio holds a single sound for both copies, never from the text alone. Nothing stops a transcript early.
+1. In Whale Local: **Settings, Claude**. Turn it on and press **Connect** for Claude Code or the Claude desktop app. Your Claude settings are backed up first and other connections stay.
+2. Start a new Claude Code session, or quit the Claude app completely and open it again.
+3. For Claude Code there is also a plugin that teaches it how to work with Whale Local:
+   ```
+   /plugin install whale-local --marketplace motionsamm-lgtm/whale-local-transcriber
+   ```
 
-GPU models run one at a time in their own processes, so 8 GB of VRAM is enough. If the GPU cannot be used the engine continues on the CPU.
+Then ask, for example:
 
-## Benchmark
+- *Transcribe C:\Videos\interview.mp4, two people are talking.*
+- *Check the doubtful words in my last transcript.*
+- *Find where I talk about prices, in all my transcripts.*
+- *Find the retakes and long pauses in this recording and show me the cut list.*
+- *Make subtitles for every video in this folder.*
 
-`bench/bench.py` runs clips one by one through any engine, `bench/batch.py` runs the whole set with the models loaded once, and `bench/errors.py` shows each difference in context. Test clips live in the git-ignored `testdata/` folder; results without text are in `bench-results/`.
+Claude can read, search, transcribe, export and prepare a trim after you approve its list. It can **not** change a transcript: for a doubtful word it suggests an answer, and you accept or refuse it. It cannot change or delete recordings.
+
+## Privacy
+
+- **Your audio and video never leave your PC.** The app has no account, no statistics and no tracking.
+- It goes online for two things: downloading the models (from Hugging Face, PyTorch, Python and GitHub) and looking for updates on GitHub.
+- **Only if you connect Claude:** the text of a transcript and its file name go to Claude when Claude reads them. The audio does not.
+- Transcripts are in `%APPDATA%\Whale Local`, and the last 5 automatic backups in `%LOCALAPPDATA%\WhaleLocal\Backups`. **Settings, Your data** opens both. Removing the app leaves them there.
+
+## How good is it?
+
+Honest numbers from our own tests, on an RTX 4060 with 8 GB:
+
+| Test | Wrong, missing or extra words |
+|---|---|
+| Clear English with known text: computer voices and audiobooks, some with noise, 1,630 words | 0.4% |
+| Real recordings of people talking to camera in English, compared with another paid service, 1,601 words | about 2% differ |
+| Group conversations in English, five recordings, 5,166 words | about 7% differ, from 3% to 15% per recording |
+
+What it does not do well:
+
+- **People talking at the same time**, bad microphones and strong accents give more mistakes.
+- **Not every mistake is marked.** In real recordings only about a third of the differences were underlined. Read the text when it matters.
+- **The second model knows 28 languages.** For others, such as Urdu, only one model listens, few mistakes are marked and there are more of them.
+- **Speaker labels** can be wrong, most of all with short answers and similar voices.
+- **Trim** finds takes that repeat the same words. A new take in other words you have to spot yourself.
+
+## Questions
+
+**Is it really free?** Yes, and the code is open, under the MIT licence.
+
+<a id="is-the-installer-safe"></a>**Is the installer safe?** It is built by GitHub from the code on this page, and every release has a checksum. In PowerShell, `Get-FileHash .\Whale-Local-Setup-0.3.0-x64.exe` must show the same code as the `.sha256` file of that release.
+
+**The download stopped.** It goes on by itself when the internet is back, also after a restart. It never starts over.
+
+**It says the second model could not run.** Most often the graphics card was full. Close games and video programs, then transcribe again.
+
+**I have an NVIDIA card but it uses the processor.** Install the newest NVIDIA driver and restart.
+
+**Where did Whale, Dolphin and Cheetah go?** They are now called Best, Balanced and Fast.
+
+**How do I remove everything?** Uninstall it in Windows. To free the space of the models too, delete the folders `Models` and `Second` in `%LOCALAPPDATA%\WhaleLocal`. Your transcripts and their backups stay, until you delete them yourself.
+
+**Mac or Linux?** No, only Windows.
+
+## For developers
+
+Electron window, Python engine. `setup_dev.bat` prepares this folder (Python 3.12 and Node.js needed), `start_dev.bat` opens the app. How a release is made: [RELEASE.md](RELEASE.md). Tests are in `bench`.
+
+It stands on Whisper, faster-whisper, Qwen3-ASR, FFmpeg and more: [all parts and their licences](THIRD_PARTY.md).

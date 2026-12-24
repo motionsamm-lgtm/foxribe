@@ -30,10 +30,12 @@
       <section id="home" class="home" aria-labelledby="homeTitle">
         <div class="home-inner">
           <h1 id="homeTitle" tabindex="-1">New transcription</h1>
+          <p id="storageNotice" class="notice" role="alert" hidden></p>
           <section id="setup" class="setup" aria-label="Downloads" hidden>
             <div class="setup-head"><b id="setupTitle"></b><span class="grow"></span><button id="setupAction" class="small"></button></div>
             <progress id="setupBar" max="1" value="0" aria-labelledby="setupTitle"></progress>
             <p id="setupText" class="hint" role="status"></p>
+            <p id="cardText" class="hint" hidden></p>
           </section>
           <button id="dropzone" class="dropzone">
             <canvas id="dropWave" aria-hidden="true"></canvas>
@@ -45,9 +47,9 @@
               <label><input type="radio" name="people" value="several"><span><b>Several people</b><small>Podcasts, interviews, group calls</small></span></label>
             </fieldset>
             <fieldset class="modes" id="modes"><legend>Accuracy</legend>
-              <label><input type="radio" name="mode" value="whale" checked><span><b>Whale</b><small>Two models check each other</small></span></label>
-              <label><input type="radio" name="mode" value="dolphin"><span><b>Dolphin</b><small>One careful model</small></span></label>
-              <label><input type="radio" name="mode" value="cheetah"><span><b>Cheetah</b><small>Quick draft</small></span></label>
+              <label><input type="radio" name="mode" value="whale" checked><span><b>Best</b><small>Two models check each other</small></span></label>
+              <label><input type="radio" name="mode" value="dolphin"><span><b>Balanced</b><small>One careful model</small></span></label>
+              <label><input type="radio" name="mode" value="cheetah"><span><b>Fast</b><small>Quick draft</small></span></label>
             </fieldset>
             <div class="fields">
               <label>Language<select id="language">
@@ -80,6 +82,7 @@
             <button id="redo" class="icon" title="Redo (Ctrl+Y)" aria-label="Redo"><svg><use href="#i-redo"/></svg></button>
             <button id="openFind" class="icon" title="Search and replace (Ctrl+F)" aria-label="Search and replace"><svg><use href="#i-search"/></svg></button>
             <button id="more" class="icon" title="More" aria-label="More actions" aria-haspopup="true"><svg><use href="#i-more"/></svg></button>
+            <button id="openTrim">Trim</button>
             <button id="openExport" class="primary">Export</button>
           </div>
         </header>
@@ -119,6 +122,18 @@
         <h3>Reading</h3>
         <label class="row">Text size<input id="textSize" type="range" min="14" max="24" step="1"></label>
         <label class="row">Follow the voice while playing<input id="followVoice" type="checkbox" class="switch"></label>
+        <h3>Claude</h3>
+        <label class="row">Let Claude work with Whale Local<input id="claudeOn" type="checkbox" class="switch"></label>
+        <p class="hint">When you ask Claude about a transcript, its text goes to Claude online. Your audio never does. Claude can transcribe files on this PC, search, export, and prepare trims for Premiere. It only makes new files. For marked words it can only suggest an answer, and nothing changes until you accept it.</p>
+        <div id="claudeSetup" class="claude-setup" hidden>
+          <p class="hint">Connect once. Whale Local opens by itself when Claude needs it. Then ask Claude, for example: transcribe this file with Whale, or: check the doubtful words in my last transcript.</p>
+          <div class="row"><span>Claude Code<small id="codeState" class="path"></small></span><button id="connectCode" type="button">Connect</button></div>
+          <div class="row"><span>Claude desktop app<small id="desktopState" class="path"></small></span><button id="connectDesktop" type="button">Connect</button></div>
+          <p class="hint">Whale Local backs up Claude's settings first and leaves your other connections as they are. By hand: <button id="copyClaudeCode" type="button" class="text-button">Copy the command for Claude Code</button><button id="copyClaudeDesktop" type="button" class="text-button">Copy the settings for the desktop app</button></p>
+        </div>
+        <h3>Your data</h3>
+        <div class="row"><span>Transcripts and settings<small id="dataFolder" class="path"></small></span><button id="openData" type="button">Open folder</button></div>
+        <div class="row"><span>Automatic backups, the last 5<small id="backupFolder" class="path"></small></span><button id="openBackups" type="button">Open folder</button></div>
         <h3>Updates</h3>
         <div class="row"><span id="updateStatus" role="status">Checked automatically when Whale Local starts.</span><button id="checkUpdates" type="button">Check now</button></div>
       </div>
@@ -160,6 +175,20 @@
       </div>
       <p id="exportError" class="notice" role="alert" hidden></p>
       <footer><span class="hint">Your edits are included.</span><span class="grow"></span><button type="button" data-close>Cancel</button><button class="primary" id="saveExport">Save files</button></footer>
+    </form>
+  </dialog>
+
+  <dialog id="trimDialog" aria-labelledby="trimTitle">
+    <form id="trimForm">
+      <header><h2 id="trimTitle" tabindex="-1" autofocus>Trim</h2><button type="button" class="icon" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></header>
+      <div class="trim-top">
+        <p id="trimSummary" role="status"></p><span class="grow"></span>
+        <label class="tick">Pauses from<select id="trimPause"><option value="0.5">0.5 s</option><option value="0.8">0.8 s</option><option value="1.2">1.2 s</option><option value="2">2 s</option></select></label>
+        <button type="button" id="trimSure" class="small">Tick recommended</button><button type="button" id="trimNone" class="small">Untick all</button>
+      </div>
+      <div class="dialog-body"><ol id="trimList" class="trim-list" aria-label="Cuts"></ol></div>
+      <p id="trimResult" class="notice" role="status" hidden></p>
+      <footer><button type="button" id="trimPlay"><svg><use href="#i-play"/></svg><span>Play the trimmed version</span></button><span class="hint" id="trimHint">Ticked parts go. Your recording is never changed.</span><span class="grow"></span><button type="button" id="trimCancel" hidden>Cancel</button><button class="primary" id="trimSave">Export for Premiere (beta)</button></footer>
     </form>
   </dialog>
 

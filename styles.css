@@ -118,6 +118,7 @@ main { background: var(--canvas); border-top-left-radius: 14px; min-width: 0; mi
 .low { text-decoration: underline dotted 2px color-mix(in oklab, var(--doubt) 85%, transparent); text-underline-offset: .28em; }
 .w.now { background: var(--now); box-shadow: 0 0 0 2px var(--now); } .w.chosen { background: color-mix(in oklab, var(--doubt) 30%, transparent); box-shadow: 0 0 0 2px color-mix(in oklab, var(--doubt) 30%, transparent); }
 .missed { min-height: 0; height: 1.35em; padding: 0 .4em; margin: 0 3px; border: 0; border-radius: 5px; background: color-mix(in oklab, var(--doubt) 16%, transparent); color: var(--doubt); font-size: .78em; font-weight: 700; line-height: 1; vertical-align: .1em; user-select: none; }
+.low.advised { text-decoration-style: solid; } .missed.advised { box-shadow: inset 0 -2px var(--doubt); } .claude-setup { display: grid; justify-items: start; gap: 8px; margin-top: 12px; }
 .missed:hover, .missed.chosen { background: var(--doubt); color: var(--canvas); } .popover input { margin-top: 8px; width: 100%; }
 .editing p { background: var(--surface); box-shadow: 0 0 0 1.5px var(--accent); outline: none; cursor: text; }
 ::selection { background: color-mix(in oklab, var(--accent) 38%, transparent); }
@@ -134,7 +135,7 @@ main { background: var(--canvas); border-top-left-radius: 14px; min-width: 0; mi
 /* Popover, toast */
 .popover { position: fixed; inset: auto; margin: 0; max-width: 400px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--raised); color: var(--text); box-shadow: 0 14px 38px rgb(0 0 0 / .32); overflow: visible; }
 .popover[data-open] { animation: rise .16s var(--ease); } @keyframes rise { from { opacity: 0; transform: translateY(5px); } }
-.popover p { padding: 0 2px 10px; } .pop-actions { display: flex; gap: 6px; flex-wrap: wrap; } .pop-actions .primary { background: var(--accent); }
+.popover p { padding: 0 2px 10px; } .popover .advice { color: var(--muted); } .advice b { color: var(--text); } .pop-actions { display: flex; gap: 6px; flex-wrap: wrap; } .pop-actions .primary { background: var(--accent); }
 .popover input { min-width: 250px; margin-bottom: 10px; } .pop-names { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; } .pop-names button { min-height: 28px; padding: 0 10px; font-size: 13px; }
 kbd { font: inherit; font-size: 11px; opacity: .65; }
 .menu { display: grid; margin: -6px; } .menu button { justify-content: flex-start; border-color: transparent; background: none; } .menu button:hover:not(:disabled) { background: var(--surface); }
@@ -165,3 +166,10 @@ dialog footer { display: flex; align-items: center; gap: 8px; padding: 14px 24px
 @media (max-width: 1100px) { .find-bar { flex-wrap: wrap; } .find-bar input[type=text] { flex: 1 1 130px; } }
 @media (max-width: 1000px) { .shell { grid-template-columns: 216px minmax(0, 1fr); } .fields { grid-template-columns: 1fr 1fr; } .toast { left: calc(50% + 108px); } .reader-head { padding-left: 20px; } .transcript { padding-left: 6px; padding-right: 22px; } .export-body { grid-template-columns: 220px minmax(0, 1fr); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+#trimDialog { width: min(900px, calc(100vw - 40px)); height: min(720px, calc(100vh - 50px)); } #trimDialog form { height: 100%; } #trimDialog .dialog-body { flex: 1; padding: 0 14px 10px; }
+.trim-top { display: flex; align-items: center; gap: 10px; padding: 0 24px 12px; } .trim-top p { font-variant-numeric: tabular-nums; } .trim-top select { width: auto; min-height: 28px; padding: 2px 8px; color: var(--text); }
+.trim-list li { display: grid; grid-template-columns: 18px 62px 92px minmax(0, 1fr) auto; align-items: start; gap: 12px; padding: 9px 10px; border-radius: 9px; } .trim-list li:hover { background: var(--surface); } .trim-list li.playing { background: var(--raised); }
+.trim-list input { margin-top: 3px; } .trim-list .at, .trim-list .kind { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; line-height: 1.6; } .trim-list .said { overflow-wrap: anywhere; } .trim-list small { display: block; color: var(--muted); font-size: 12.5px; }
+.trim-list li:not(:has(:checked)) .said b { color: var(--muted); } .trim-list b { font-weight: 500; } .trim-list button { min-height: 26px; }
+#trimResult { margin: 0 24px 12px; white-space: pre-line; } #trimResult.bad { color: var(--danger); } .claude-setup .row { width: 100%; }
+.row .path { display: block; font-size: 12px; overflow-wrap: anywhere; } .home .notice { margin: 0 0 14px; }

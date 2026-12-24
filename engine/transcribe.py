@@ -27,6 +27,7 @@ QWEN = {'zh': 'Chinese', 'en': 'English', 'yue': 'Cantonese', 'ar': 'Arabic', 'd
         'mk': 'Macedonian', 'ro': 'Romanian'}   # Urdu is not supported by Qwen3-ASR: Whisper handles it alone.
 MAIN = {'en': 'whisper'}   # who writes the text; the other model checks it. Elsewhere Qwen writes: Whisper left out much more Hindi.
 NOT_YET = 'The second model was not ready on this PC yet, so this transcript was not double-checked.'
+NO_CARD = 'This PC has no NVIDIA card with enough memory for the second model, so this transcript was not double-checked.'
 ALIGNER = {'zh', 'en', 'yue', 'fr', 'de', 'it', 'ja', 'ko', 'pt', 'ru', 'es'}
 
 
@@ -49,6 +50,7 @@ class Stage:
             command = [packs.second_python(), str(packs.SOURCE / 'transcribe.py'), '--worker', str(folder), stage]
             env = {k: v for k, v in os.environ.items() if not k.startswith(('PYTHON', '_PYI', '_MEI'))}
             env.update(PYTHONUTF8='1', HF_HUB_OFFLINE='1')
+            from gpu import lend_nvidia_runtime; lend_nvidia_runtime(env)
             if packs.FROZEN:                                                 # or it would load this program's libraries
                 import ctypes
                 ctypes.windll.kernel32.SetDllDirectoryW(None)
@@ -91,6 +93,26 @@ def make_player(args, sound=None):
     except Exception as error:
         print(f'Playback file failed: {error}', file=sys.stderr)
         return False
+
+
+NO_SECOND = 'The second model could not run, so this transcript was not double-checked. Most often the graphics card was full: close games and video programs, then transcribe again.'
+
+
+def no_second_here(device):
+    """No card, or one that is too small: the app does not download the second model there."""
+    return device == 'cpu' or 0 < packs.card_memory() < 5.5e9
+
+
+def explain(error):
+    """What went wrong, with what to do next."""
+    text = str(error) or error.__class__.__name__
+    if getattr(error, 'errno', None) == 28 or 'No space left' in text or 'not enough space' in text.lower():
+        return 'The drive is full. Free up a few GB on drive C:, then try again.'
+    if isinstance(error, MemoryError) or 'Unable to allocate' in text or 'bad allocation' in text or 'paging file' in text:
+        return 'This PC ran out of memory. Close other programs, or split the recording into parts, then try again.'
+    if isinstance(error, ValueError):
+        return text
+    return f'{text.rstrip(".")}. Try again. If it keeps happening, restart the PC or choose Fast.'
 
 
 def transcribe(args, cfg):
@@ -178,10 +200,12 @@ def run_models(args, cfg, sound, chunks):
                                                                     scores=None if args.raw or marks_only else scores), ensure_ascii=False), encoding='utf-8')
                 except Exception as error:
                     print(f'Second model skipped: {error}', file=sys.stderr)
-                    warning = 'The second model could not run on this PC, so this transcript was not double-checked.'
+                    warning = NO_SECOND
         finally:
             for s in stages:
                 s.close()
+    if warning == NOT_YET and no_second_here(device):
+        warning = NO_CARD
     if cfg['check'] and language not in QWEN and not warning:
         warning = 'This language has no second model, so most mistakes are not marked. Please read the whole transcript.'
     if len(engines) == 1:          # no second opinion: at least mark the words the model itself was unsure of
@@ -220,12 +244,46 @@ def run_several(args, cfg, sound, chunks):
                     heard = [s['words'] for s in second]; engines.append('Qwen3-ASR-1.7B')
                 except Exception as error:
                     print(f'Second model skipped: {error}', file=sys.stderr)
-                    warning = 'The second model could not run on this PC, so this transcript was not double-checked.'
+                    warning = NO_SECOND
         finally:
             for s in stages:
                 s.close()
+    if warning == NOT_YET and no_second_here(r['device']):
+        warning = NO_CARD
     decide.strongest_doubts(words, base['chunks'], heard, duration / 60)
     return dict(language=language, device=r['device'], words=words, warning=warning, engines=engines)
+
+
+def time_edits(args):
+    """Measures the times of words that were typed or picked later. Only words marked "est" get a new time."""
+    import numpy as np
+    import audio as A
+    import timing as T
+    words = json.loads(Path(args.time_edits).read_text(encoding='utf-8'))
+    sound = A.load(args.file)
+    windows = T.windows(words, len(sound) / A.SR)
+    clips = [dict(start=w['start'], end=w['end'], words=[words[i]['t'] for i in range(w['first'], w['last'])]) for w in windows]
+    found = None
+    with tempfile.TemporaryDirectory(prefix='whale-', ignore_cleanup_errors=True) as temp:
+        folder = Path(temp); np.save(folder / 'audio.npy', sound)
+        job = dict(chunks=[], duration=len(sound) / A.SR, language=args.language, names='', device=args.device)
+        ways = [('qwen', dict(job, language_name=QWEN.get(args.language)))] if args.device != 'cpu' and args.language in ALIGNER and args.language in QWEN and packs.ready('second') else []
+        ways.append(('whisper', dict(job, model=next((m for m in ('large-v3', 'large-v3-turbo') if packs.ready(m)), 'large-v3'))))
+        for n, (stage, job) in enumerate(ways):
+            worker = Stage(folder, stage, job)
+            try:
+                found = worker.ask('time_clips', 'timing', 'Timing the changed words', clips=clips)
+                if stage == 'whisper':           # it stretches the word after a pause back over the pause
+                    regions = A.speech_regions(sound)
+                    found = [T.off_pauses(times, clip['start'], regions) for times, clip in zip(found, clips)]
+                break
+            except Exception as error:
+                print(f'{stage} could not time the words: {error}', file=sys.stderr)
+                if n == len(ways) - 1:
+                    raise
+            finally:
+                worker.close()
+    return T.place(words, windows, found)
 
 
 def add_speakers(args, words):
@@ -262,6 +320,9 @@ def main():
     p.add_argument('--speaker-worker', metavar='OUTPUT'); p.add_argument('--check-speakers', action='store_true')
     p.add_argument('--player', action='store_true', help='also write a small playback file and waveform')
     p.add_argument('--player-only', action='store_true')
+    p.add_argument('--time-edits', metavar='WORDS', help='JSON list of words; measures the times of those marked est')
+    p.add_argument('--trim', metavar='PLAN', help='JSON plan; finds the quiet spot for every cut in --file')
+    p.add_argument('--render', metavar='CUT', help='JSON list of kept pieces; writes that sound to --outdir for a check')
     p.add_argument('--worker', nargs=2, metavar=('FOLDER', 'STAGE'))
     p.add_argument('--setup-status', action='store_true', help='which downloads are finished')
     p.add_argument('--setup', nargs='+', choices=['large-v3', 'large-v3-turbo', 'second'], help='download what these need')
@@ -294,6 +355,17 @@ def main():
             print(error, file=sys.stderr); return 6
     if not args.file or not args.outdir:
         p.error('--file and --outdir are required unless --check is used')
+    try:
+        if args.time_edits:
+            emit(stage='done', times=time_edits(args)); return 0
+        if args.trim:
+            import trim
+            emit(stage='done', **trim.plan(args.file, json.loads(Path(args.trim).read_text(encoding='utf-8')))); return 0
+        if args.render:
+            import trim
+            emit(stage='done', file=trim.render(args.file, json.loads(Path(args.render).read_text(encoding='utf-8')), args.outdir)); return 0
+    except Exception as error:
+        print(error, file=sys.stderr); return 4
     if args.player_only:
         return 0 if make_player(args) else 5
     if args.speakers and not args.speaker_cache:
@@ -324,7 +396,7 @@ def main():
              duration=r['duration'], device=r['device'], warning=r['warning'], engines=r.get('engines', []), mode=args.mode, people=args.people,
              seconds=round(time.time() - began, 1), version=2)
     except Exception as e:
-        print(f'Transcription failed: {e}', file=sys.stderr); return 4
+        print(explain(e).replace('\n', ' '), file=sys.stderr); return 4
     return 0
 
 

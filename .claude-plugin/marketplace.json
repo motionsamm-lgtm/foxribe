@@ -1,0 +1,8 @@
+{
+  "name": "whale-local",
+  "owner": { "name": "motionsamm-lgtm" },
+  "description": "The Whale Local plugin for Claude Code",
+  "plugins": [
+    { "name": "whale-local", "source": "./claude-plugin", "description": "Transcribe, check, search and trim recordings with the Whale Local app for Windows." }
+  ]
+}

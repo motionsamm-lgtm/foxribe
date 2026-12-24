@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-echo Setting up Whale Local v2 in this folder. This downloads several GB once.
+echo Setting up Whale Local in this folder. This downloads several GB once.
 where python >nul 2>nul || (echo Install 64-bit Python 3.10 or newer from python.org first.& pause & exit /b 1)
 where npm.cmd >nul 2>nul || (echo Install Node.js LTS from nodejs.org first.& pause & exit /b 1)
 if not exist "engine\.venv\Scripts\python.exe" python -m venv engine\.venv || goto :failed
@@ -10,7 +10,7 @@ where nvidia-smi >nul 2>nul && ("engine\.venv\Scripts\python.exe" -m pip install
 call npm.cmd ci || goto :failed
 "engine\.venv\Scripts\python.exe" bench\get_models.py || goto :failed
 echo.
-echo Done. Double-click "Open Whale v2.bat".
+echo Done. Double-click "start_dev.bat".
 pause
 exit /b 0
 :failed

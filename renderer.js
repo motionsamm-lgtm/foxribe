@@ -3,7 +3,11 @@ const api = window.transcriber;
 const $ = id => document.getElementById(id);
 const element = (tag, text, className) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; if (className) n.className = className; return n; };
 const icon = name => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', '#i-' + name); s.append(u); return s; };
-const store = { get: (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }, set: (key, value) => localStorage.setItem(key, JSON.stringify(value)) };
+// Settings live in settings.json next to the transcripts. Up to 0.2 they were in the browser storage, which is read once and left alone.
+const settings = api.settings || Object.fromEntries(Object.keys(localStorage).flatMap(key => { try { return [[key, JSON.parse(localStorage.getItem(key))]]; } catch { return []; } }));
+const saveSettings = () => api.saveSettings(settings).catch(() => {});
+const store = { get: (key, fallback) => settings[key] ?? fallback, set: (key, value) => { if (JSON.stringify(settings[key]) === JSON.stringify(value)) return; settings[key] = value; saveSettings(); } };
+if (!api.settings) saveSettings();
 const plain = error => String(error?.message || error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
 const stem = name => name.replace(/\.[^.]+$/, '');
 
@@ -61,10 +65,11 @@ function show(view) {
   markLibrary();
 }
 
+const MODES = { whale: 'Best', dolphin: 'Balanced', cheetah: 'Fast' };
 const PEOPLE = { one: 'One voice', several: 'Several people' };
 const LANGUAGE = new Intl.DisplayNames('en', { type: 'language' });
 function describe() {
-  const r = current.result, bits = [r.duration ? Model.clock(r.duration) : '', r.language ? LANGUAGE.of(r.language) : '', r.mode ? r.mode[0].toUpperCase() + r.mode.slice(1) : '', PEOPLE[r.people] || '', current.edited ? 'Edited' : ''];
+  const r = current.result, bits = [r.duration ? Model.clock(r.duration) : '', r.language ? LANGUAGE.of(r.language) : '', MODES[r.mode] || '', PEOPLE[r.people] || '', current.edited ? 'Edited' : ''];
   $('readerMeta').textContent = bits.filter(Boolean).join('  ·  ');
 }
 function refreshTools() {
@@ -74,18 +79,18 @@ function refreshTools() {
 }
 
 async function openTranscript(id) {
+  const ticket = ++opening;            // first, so that going back to the open one also stops another that is still loading
   if (current?.id === id) return;
-  const ticket = ++opening;
   reader.finishEdit(true); await flushSave();
   let result;
   try { result = await api.readTranscript(id); } catch (error) { return toast('This transcript could not be opened. ' + plain(error)); }
   if (ticket !== opening) return;      // something else was opened meanwhile
   const item = library.find(x => x.id === id);
-  current = { id, name: item?.name || 'Transcript', result, edited: Boolean(result.edits) };
+  current = { id, session: ticket, name: item?.name || 'Transcript', result, edited: Boolean(result.edits) };
   const lines = result.edits ? result.edits.lines.map(line => ({ ...line, id: Model.newId() })) : Model.fromResult(result);
   $('readerTitle').textContent = stem(current.name); $('readerTitle').title = current.name;
   $('readerWarning').textContent = result.warning || ''; $('readerWarning').hidden = !result.warning;
-  closeFind(); show('reader'); reader.open(lines); setPlayer(result.player); describe(); refreshTools(); $('readerTitle').focus({ preventScroll: true });
+  closeFind(); show('reader'); reader.open(lines, result.claude); setPlayer(result.player); describe(); refreshTools(); $('readerTitle').focus({ preventScroll: true });
 }
 function setPlayer(source) {
   player.load(source, current.result.duration); player.setSpeed(speed);
@@ -107,7 +112,7 @@ function flushSave() {
   clearTimeout(saveTimer); const doc = current;
   if (!doc?.dirty) return saving;
   doc.dirty = false; const lines = reader.lines.map(({ id, ...line }) => line);
-  return saving = saving.then(() => api.saveEdits({ id: doc.id, lines })).then(() => { const item = library.find(x => x.id === doc.id); if (item && !item.edited) { item.edited = true; drawLibrary(); } })
+  return saving = saving.then(() => api.saveEdits({ id: doc.id, lines, session: doc.session })).then(() => { const item = library.find(x => x.id === doc.id); if (item && !item.edited) { item.edited = true; drawLibrary(); } })
     .catch(error => { doc.dirty = true; toast('Your edits could not be saved. ' + plain(error), { label: 'Try again', run: flushSave }); });
 }
 addEventListener('beforeunload', flushSave); addEventListener('blur', flushSave);
@@ -132,6 +137,16 @@ function drawLibrary() {
 function markLibrary() { for (const b of $('library').querySelectorAll('.entry')) b.toggleAttribute('aria-current', b.dataset.id === current?.id); }
 $('librarySearch').oninput = drawLibrary;
 $('newJob').onclick = goHome;
+
+// ---- Where the data is -----------------------------------------------------------------------------
+async function showStorage(action) {
+  const { root, moved, problem, backups } = await api.storage(action);
+  $('dataFolder').textContent = root; $('backupFolder').textContent = backups;
+  $('storageNotice').hidden = !problem;
+  if (problem) $('storageNotice').textContent = `Your transcripts could not be moved to their permanent folder yet: ${problem} They are safe and still in the old folder. Whale Local tries again at the next start.`;
+  else if (moved && !action) toast('Your transcripts now live in a permanent folder. The old copy is still there.');
+}
+$('openData').onclick = () => showStorage('data'); $('openBackups').onclick = () => showStorage('backups');
 
 // ---- Names lists -----------------------------------------------------------------------------------
 let lists = [], draft = [], draftId = null;
@@ -161,21 +176,31 @@ $('namesForm').onsubmit = async e => {
 
 // ---- First-run downloads ---------------------------------------------------------------------------
 const gb = bytes => (bytes / 1e9).toFixed(1);
-let pace = null;         // where this download was when it started, to tell how long it still takes
-function drawSetup({ parts, state, error, progress }) {
-  const missing = parts && Object.keys(parts).some(p => p !== 'large-v3-turbo' && !parts[p].ready);
-  $('setup').hidden = state === 'ready' || state === 'checking' || (!missing && state !== 'failed' && !progress);
-  if ($('setup').hidden) return;
-  $('setup').dataset.state = state;
-  $('setupTitle').textContent = { failed: 'The download stopped', paused: 'Download paused' }[state] || (parts?.['large-v3']?.ready ? 'Downloading the second model' : 'Getting Whale Local ready');
-  $('setupAction').textContent = { failed: 'Try again', paused: 'Resume' }[state] || 'Pause'; $('setupAction').onclick = () => api.setup(state === 'downloading' ? 'pause' : 'start');
-  const usable = parts?.['large-v3']?.ready ? ' You can already transcribe. Until this is done, Whale works with one model and does not double-check.' : ' You can add files now; they start as soon as the speech model is here.';
+function drawSetup(status) {
+  const { parts, queue, state, error, progress, free, drive } = status, box = $('setup'), ready = parts?.['large-v3']?.ready;
+  box.hidden = state === 'ready' || state === 'checking'; box.dataset.state = state; drawCard(status);
+  for (const id of ['setupBar', 'setupText', 'setupAction']) $(id).hidden = box.dataset.state === 'card' || (id === 'setupBar' && state === 'ask');
+  if (box.dataset.state === 'card' || box.hidden) return;
+  const left = (queue || []).filter(p => parts?.[p] && !parts[p].ready), size = left.reduce((n, p) => n + parts[p].size - (parts[p].held || 0), 0), room = left.reduce((n, p) => n + (parts[p].room || 0), 0);
+  $('setupTitle').textContent = { ask: `Whale Local needs ${gb(size)} GB of speech models`, failed: 'The download stopped', paused: 'Download paused' }[state] || (ready ? 'Downloading the second model' : 'Getting Whale Local ready');
+  $('setupAction').textContent = { ask: 'Download', failed: 'Try again', paused: 'Resume' }[state] || 'Pause'; $('setupAction').classList.toggle('primary', state === 'ask');
+  $('setupAction').onclick = () => api.setup(state === 'downloading' ? 'pause' : 'start').then(drawSetup);
+  const usable = ready ? ' You can already transcribe. Until this is done, Best works with one model and does not double-check.' : ' You can add files now; they start as soon as the speech model is here.';
   if (state === 'downloading' && progress) {
-    if (pace?.part !== progress.part || pace.total !== progress.total || progress.done < pace.done) pace = { ...progress, at: Date.now() };
-    const seconds = (Date.now() - pace.at) / 1000, speed = (progress.done - pace.done) / seconds, left = Math.ceil((progress.total - progress.done) / speed / 60);
-    $('setupBar').value = progress.done / progress.total;
-    $('setupText').textContent = (progress.note ? progress.note + '. ' : '') + `${progress.label}: ${gb(progress.done)} of ${gb(progress.total)} GB` + (seconds > 8 && speed > 1e4 && !progress.note ? `, about ${left} min left.` : '.') + usable;
-  } else { pace = null; $('setupText').textContent = state === 'failed' ? error : state === 'paused' ? 'It goes on from where it stopped.' + usable : 'Starting the download.' + usable; }
+    const { label, note, done, total, speed, left: seconds } = progress;
+    $('setupBar').value = done / total;
+    $('setupText').textContent = (note ? note + '. ' : '') + `${label}: ${gb(done)} of ${gb(total)} GB` + (speed && !note ? `, ${(speed / 1e6).toFixed(1)} MB/s` : '') + (seconds && !note ? `, about ${wait(seconds)} left.` : '.') + usable;
+  } else if (state === 'ask') $('setupText').textContent = `One download, once. After that everything works without internet. ${left.length > 1 ? `The first ${gb(parts['large-v3'].size)} GB are enough to start; the rest comes while you work. ` : ''}` +
+    (free && room > free ? `Drive ${drive} has only ${gb(free)} GB free and ${gb(room)} GB is needed: free up some space first.` : `Needs ${gb(room)} GB on drive ${drive}, ${gb(free)} GB is free.`);
+  else $('setupText').textContent = state === 'failed' ? error : state === 'paused' ? 'It goes on from where it stopped.' + usable : 'Starting the download.' + usable;
+}
+const wait = seconds => seconds < 90 ? 'a minute' : seconds < 5400 ? `${Math.round(seconds / 60)} min` : `${(seconds / 3600).toFixed(1)} hours`;
+// Without a card that can run the models, say what to expect and what to pick.
+function drawCard({ card, memory, parts, state }) {
+  const small = card && memory && memory < 5.5e9, show = parts && (!card || small); $('cardText').hidden = !show; if (!show) return;
+  $('cardText').textContent = card ? `Your graphics card has ${Math.round(memory / 1.07e9)} GB of memory. That is enough for one model, so Best works like Balanced here: no second check.`
+    : 'No NVIDIA graphics card was found, so the processor does the work. That is much slower: count on several minutes for one minute of audio with Best or Balanced. Fast is the better choice here. If this PC has an NVIDIA card, install its newest driver and restart.';
+  if (state === 'ready' || state === 'checking') { $('setup').hidden = false; $('setup').dataset.state = 'card'; $('setupTitle').textContent = card ? 'One model on this PC' : 'Runs on the processor'; }
 }
 api.onSetup(drawSetup); api.setup('status').then(drawSetup, () => {});
 
@@ -213,7 +238,7 @@ function drawJob(job) {
   const note = { waiting: 'Waiting', cancelled: 'Cancelled', failed: job.error, done: 'Ready' }[job.state];
   if (note) head.append(element('span', note, 'job-note'));
   if (job.state === 'running') { head.append(job.label = element('span', '', 'job-note')); action('Cancel', () => cancel(job)); }
-  if (job.state === 'waiting') action('Remove', () => { jobs.splice(jobs.indexOf(job), 1); drawQueue(); });
+  if (job.state === 'waiting') action('Remove', () => { job.state = 'cancelled'; tellClaude(job); jobs.splice(jobs.indexOf(job), 1); drawQueue(); });
   if (job.state === 'done') action('Open', () => openTranscript(job.result.id), 'small');
   if (job.state === 'failed' || job.state === 'cancelled') action('Try again', () => { Object.assign(job, { state: 'waiting', step: null, done: 0, error: null }); drawQueue(); work(); });
   li.append(head);
@@ -244,23 +269,33 @@ api.onJobEvent(e => {
   if (step !== job.step) { job.step = step; job.done = 0; }
   if (e.message) job.message = e.message;
   if (e.stage === 'progress' && e.duration) job.done = Math.min(1, e.seconds / e.duration);
-  drawJob(job);
+  drawJob(job); tellClaude(job);
+});
+// Recordings Claude added wait in the same queue. Claude hears how they are doing and can only cancel its own.
+function tellClaude(job) { if (job.claude) api.claudeJob({ key: job.claude, state: job.state, step: stepsOf(job).find(s => s[0] === job.step)?.[1] || '', message: job.message || '', done: job.done, id: job.result?.id, error: job.error || '' }); }
+api.onClaudeFiles(({ files, options }) => {
+  for (const f of files) jobs.push({ id: nextJob++, claude: f.key, name: f.name, state: 'waiting', step: null, done: 0, options: { ...options, file: f.path } });
+  drawQueue(); work(); toast(`Claude added ${files.length === 1 ? stem(files[0].name) : files.length + ' recordings'}.`);
+});
+api.onClaudeCancel(key => {
+  const job = jobs.find(j => j.claude === key);
+  if (job?.state === 'running') cancel(job); else if (job?.state === 'waiting') { job.state = 'cancelled'; tellClaude(job); drawQueue(); }
 });
 function cancel(job) { job.cancelling = true; drawJob(job); api.cancelJob(); }
 async function work() {
   if (working) return; working = true;
   for (let job; (job = jobs.find(j => j.state === 'waiting'));) {
-    Object.assign(job, { state: 'running', step: 'prepare', done: 0, message: 'Opening', cancelling: false }); drawQueue();
+    Object.assign(job, { state: 'running', step: 'prepare', done: 0, message: 'Opening', cancelling: false }); drawQueue(); tellClaude(job);
     try {
       const result = await api.transcribe({ jobId: job.id, ...job.options });
       if (result.cancelled) job.state = 'cancelled';
       else {
         job.state = 'done'; job.result = result; await loadLibrary();
-        if (!$('home').hidden && !jobs.some(j => j.state === 'waiting')) await openTranscript(result.id);
+        if (!job.claude && !$('home').hidden && !jobs.some(j => j.state === 'waiting')) await openTranscript(result.id);
         else toast(`${stem(job.name)} is ready.`, { label: 'Open', run: () => openTranscript(result.id) });
       }
     } catch (error) { job.state = 'failed'; job.error = plain(error); }
-    drawQueue();
+    drawQueue(); tellClaude(job);
   }
   working = false;
 }
@@ -271,7 +306,7 @@ addEventListener('dragenter', e => { e.preventDefault(); if (!dragDepth++) docum
 addEventListener('dragleave', () => { if (!--dragDepth) document.body.classList.remove('dragging'); });
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging'); const files = [...e.dataTransfer.files].map(f => ({ name: f.name, path: api.pathForFile(f) })); if (files.length) { if ($('home').hidden) goHome(); addFiles(files); } });
-api.onCloseBlocked(() => toast('A recording is still being transcribed.', { label: 'Cancel it', run: () => { const job = jobs.find(j => j.state === 'running'); if (job) cancel(job); } }));
+api.onCloseBlocked(() => toast('A recording is still being transcribed.', { label: 'Cancel it', run: () => { const job = jobs.find(j => j.state === 'running'); if (job) cancel(job); else api.cancelJob(); } }));
 
 // The drop area is a resting waveform, the same shape the player uses.
 function drawDrop() {
@@ -304,7 +339,20 @@ $('more').onclick = () => {
   const add = (label, run, off) => { const b = element('button', label); b.disabled = Boolean(off); b.onclick = () => { reader.closePopover(); run(); }; menu.append(b); };
   add('Copy all text', async () => { await navigator.clipboard.writeText(Model.toTxt(reader.lines)); toast('Copied.'); });
   add('Go back to the original', restoreOriginal, !current.edited); box.append(menu); reader.place($('more'));
+  const doc = current;
+  api.listVersions(doc.id).then(all => {
+    if (!all.length || !menu.isConnected || current !== doc) return;
+    menu.append(element('h3', 'Earlier versions')); for (const at of all.slice(0, 8)) add(new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }), () => openVersion(at));
+    reader.place($('more'));
+  }, () => {});
 };
+async function openVersion(at) {
+  const doc = current; await flushSave(); let lines;
+  try { lines = await api.readVersion({ id: doc.id, at }); } catch (error) { return toast('That version could not be read. ' + plain(error)); }
+  if (current !== doc) return;
+  doc.session = ++opening;             // what is on screen now becomes an earlier version too
+  reader.apply(lines.map(line => ({ ...line, id: Model.newId() }))); toast('Earlier version opened.', { label: 'Undo', run: () => reader.undo() });
+}
 async function restoreOriginal() {
   await flushSave(); const doc = current;
   try { await api.restoreOriginal(doc.id); } catch (error) { return toast('Could not go back to the original. ' + plain(error)); }
@@ -326,9 +374,91 @@ function drawExport() {
   const shown = files.find(f => f.type === 'srt') || files[0]; $('previewTitle').textContent = shown ? 'Preview, .' + shown.type : 'Preview';
   $('exportPreview').textContent = shown ? shown.content.slice(0, 1400) : 'Choose at least one format.';
 }
-$('openExport').onclick = () => { reader.finishEdit(true); const o = store.get('captions', Model.DEFAULTS); $('maxChars').value = o.maxChars; $('maxWords').value = o.maxWords || ''; $('maxLines').value = o.maxLines; $('exportError').hidden = true; drawExport(); $('exportDialog').showModal(); };
+$('openExport').onclick = () => { reader.finishEdit(true); triedTimes = false; const o = store.get('captions', Model.DEFAULTS); $('maxChars').value = o.maxChars; $('maxWords').value = o.maxWords || ''; $('maxLines').value = o.maxLines; $('exportError').hidden = true; drawExport(); $('exportDialog').showModal(); };
 $('exportForm').oninput = () => { store.set('captions', captionOptions()); drawExport(); };
-$('exportForm').onsubmit = async e => { e.preventDefault(); try { const saved = await api.exportFiles({ name: current.name, files: exportFiles() }); if (saved) { $('exportDialog').close(); toast('Saved.'); } } catch (error) { $('exportError').textContent = 'The files could not be saved. ' + plain(error); $('exportError').hidden = false; } };
+// Files with times need real ones: words that were typed later are found in the recording first.
+let triedTimes = false;
+async function realTimes() {
+  if (triedTimes || !Model.guessed(reader.lines) || !($('asJson').checked || $('asSrt').checked)) return true;
+  const doc = current, button = $('saveExport'); button.disabled = true; button.textContent = 'Timing the changed words…'; triedTimes = true;
+  let why = 'There is no recording to find them in.';
+  try { const lines = await api.measureTimes({ id: doc.id, lines: reader.lines }); if (current === doc && lines !== reader.lines) reader.setTimes(lines); } catch (error) { why = plain(error); }
+  drawExport(); if (current !== doc) return false;
+  const left = reader.lines.flatMap(line => line.words).filter(w => w.est).length;
+  if (!left) return true;
+  $('exportError').textContent = `${left} ${left === 1 ? 'word has' : 'words have'} only an estimated time. ${why} Save again to export anyway; the JSON marks them "estimated".`; $('exportError').hidden = false; return false;
+}
+$('exportForm').onsubmit = async e => { e.preventDefault(); $('exportError').hidden = true; try { if (!await realTimes()) return; const saved = await api.exportFiles({ name: current.name, files: exportFiles() }); if (saved) { $('exportDialog').close(); toast('Saved.'); } } catch (error) { $('exportError').textContent = 'The files could not be saved. ' + plain(error); $('exportError').hidden = false; } };
+
+// ---- Trim ----
+// The same cut list Claude uses. Nothing happens to the recording: the result is a new file for Premiere.
+let trimming = null;
+const span = seconds => seconds < 60 ? seconds.toFixed(1) + ' s' : Model.clock(seconds);
+$('openTrim').onclick = async () => {
+  reader.finishEdit(true); await flushSave(); player.audio.pause();
+  trimming = { id: current.id, rows: [], off: new Set(), on: new Set(), skips: null, job: null, playing: null };
+  $('trimPause').value = String(store.get('trimPause', .8)); $('trimResult').hidden = true; $('trimPlay').disabled = !player.loaded; $('trimPlay').title = player.loaded ? '' : 'This transcript has no playback audio yet.';
+  $('trimDialog').showModal(); loadTrim();
+};
+async function loadTrim() {
+  const t = trimming, before = new Map(t.rows.map(r => [r.kind + r.start.toFixed(2) + r.end.toFixed(2), t.on.has(r.n)])); $('trimList').textContent = ''; $('trimSummary').textContent = 'Looking for retakes, false starts, fillers and pauses…'; $('trimSave').disabled = true; stopTrimPlay();
+  try {
+    const found = await api.trimList({ id: t.id, pause: Number($('trimPause').value) }); if (trimming !== t) return;
+    Object.assign(t, { plan: found.plan, rows: found.rows, duration: found.duration, guessed: found.guessed, on: new Set(found.rows.filter(r => before.get(r.kind + r.start.toFixed(2) + r.end.toFixed(2)) ?? r.sure).map(r => r.n)) });
+  } catch (error) { if (trimming === t) $('trimSummary').textContent = plain(error); return; }
+  const list = $('trimList');
+  for (const row of t.rows) {
+    const li = element('li'), box = element('input'), said = element('label', undefined, 'said'), hear = element('button', 'Hear it', 'small'); box.type = 'checkbox'; box.checked = t.on.has(row.n); box.id = 'cut' + row.n; said.htmlFor = box.id; li.dataset.n = row.n;
+    box.onchange = () => { t.on[box.checked ? 'add' : 'delete'](row.n); trimChanged(); };
+    said.append(element('b', row.kind === 'pause' ? `${(row.end - row.start).toFixed(1)} s of silence${row.near ? ` after “${row.near}”` : ' at the start'}` : row.text));
+    if (row.instead) said.append(element('small', `Kept instead, at ${Model.clock(row.instead.at)}: ${row.instead.text}`));
+    if (!row.sure) said.append(element('small', row.voice ? 'A voice may be in this pause. Listen first.' : 'Not sure. Listen first.'));
+    hear.type = 'button'; hear.disabled = !player.loaded; hear.onclick = () => playTrim({ from: Math.max(0, row.start - .8), to: row.end + .8, row: row.n, skips: [] });
+    li.append(box, element('span', Model.clock(row.start), 'at'), element('span', { pause: 'Pause', filler: 'Filler', retake: 'Retake', 'false start': 'False start' }[row.kind] || row.kind, 'kind'), said, hear); list.append(li);
+  }
+  if (!t.rows.length) list.append(element('p', 'Nothing to cut was found.', 'hint'));
+  trimChanged();
+}
+async function trimChanged() {
+  const t = trimming; stopTrimPlay(); $('trimSave').disabled = !t.on.size || Boolean(t.job); let skips;
+  try { skips = await api.trimSkips({ id: t.id, plan: t.plan, cuts: [...t.on] }); } catch (error) { $('trimSummary').textContent = plain(error); return; }
+  if (trimming !== t) return;
+  t.skips = skips; const gone = skips.reduce((n, [a, b]) => n + Math.max(0, b - a), 0);
+  $('trimSummary').textContent = `${t.on.size} of ${t.rows.length} cuts, ${span(t.duration || 0)} becomes about ${span(Math.max(0, (t.duration || 0) - gone))}`;
+}
+const tickAll = pick => () => { for (const row of trimming.rows) { const on = pick(row); trimming.on[on ? 'add' : 'delete'](row.n); const box = $('cut' + row.n); if (box) box.checked = on; } trimChanged(); };
+$('trimSure').onclick = tickAll(row => row.sure); $('trimNone').onclick = tickAll(() => false);
+$('trimPause').onchange = e => { store.set('trimPause', Number(e.target.value)); loadTrim(); };
+function playTrim(what) { stopTrimPlay(); trimming.playing = what; if (what.row) $('trimList').querySelector(`[data-n="${what.row}"]`).classList.add('playing'); else $('trimPlay').querySelector('span').textContent = 'Stop'; player.seek(what.from); player.audio.play().catch(() => {}); followTrim(); }
+function stopTrimPlay() { if (!trimming?.playing) return; trimming.playing = null; player.audio.pause(); for (const li of $('trimList').querySelectorAll('.playing')) li.classList.remove('playing'); $('trimPlay').querySelector('span').textContent = 'Play the trimmed version'; }
+function followTrim() {
+  const p = trimming?.playing; if (!p) return; const now = player.time;
+  if (now >= p.to || player.audio.ended) return stopTrimPlay();
+  const skip = p.skips.find(([a, b]) => now >= a - .01 && now < b - .02); if (skip) { if (skip[1] >= p.to - .05) return stopTrimPlay(); player.seek(skip[1]); }
+  requestAnimationFrame(followTrim);
+}
+$('trimPlay').onclick = () => { if (trimming.playing) return stopTrimPlay(); playTrim({ from: 0, to: trimming.duration || player.duration, skips: trimming.skips || [] }); };
+$('trimDialog').onclose = () => { stopTrimPlay(); if (!trimming?.job) trimming = null; };
+$('trimCancel').onclick = () => { if (trimming?.job) api.trimCancel(trimming.job); };
+$('trimForm').onsubmit = async e => {
+  e.preventDefault(); const t = trimming, box = $('trimResult'), say = (text, bad) => { box.textContent = text; box.hidden = false; box.classList.toggle('bad', Boolean(bad)); }; stopTrimPlay();
+  try {
+    $('trimSave').disabled = true; const key = await api.trimStart({ id: t.id, plan: t.plan, cuts: [...t.on] }); if (!key) return;
+    t.job = key; $('trimCancel').hidden = false; let job;
+    while ((job = await api.trimState(key)).state === 'running') { say(`${job.message}${job.done ? `, ${Math.round(job.done * 100)}%` : ''}${job.result?.xml ? '\nThe file for Premiere is already saved.' : ''}`); await new Promise(r => setTimeout(r, 500)); }
+    if (job.state === 'cancelled') say(job.result?.xml ? `Saved: ${job.result.xml}\nThe check was stopped, so listen to it yourself.` : 'Cancelled.');
+    else if (job.state === 'failed') say(job.error, true);
+    else { say(trimReport(job.result)); const b = element('button', 'Show the file', 'small'); b.type = 'button'; b.onclick = () => api.showTrim(key); box.append('\n', b); if (!$('trimDialog').open) toast('The trim is ready.', { label: 'Show', run: () => api.showTrim(key) }); }
+  } catch (error) { say(plain(error), true); }
+  finally { t.job = null; $('trimCancel').hidden = true; $('trimSave').disabled = !t.on.size; if (!$('trimDialog').open && trimming === t) trimming = null; }
+};
+function trimReport({ xml, before, after, skipped, check, uneven }) {
+  const lines = [`Saved: ${xml}`, `${span(before)} became ${span(after)}. In Premiere, choose File, Import. This export is new (beta), so watch the result once.`];
+  if (skipped.length) lines.push(`${skipped.length} ${skipped.length === 1 ? 'cut was' : 'cuts were'} left out, because there was no quiet spot to cut at.`);
+  if (uneven) lines.push('This recording has an uneven frame rate, so sound and picture may drift in Premiere. Convert it to a constant frame rate first.');
+  if (check) { const near = check.filter(c => c.near); lines.push(check.length ? `Checked by listening again: ${check.length} ${check.length === 1 ? 'place sounds' : 'places sound'} different${near.length ? `, ${near.length} next to a cut` : ''}. Listen at ${(near.length ? near : check).slice(0, 6).map(c => Model.clock(c.at)).join(', ')} in the trimmed version.` : 'Checked by listening again: every word that should be there is there.'); }
+  return lines.join('\n');
+}
 
 // ---- Settings and updates ----
 $('openSettings').onclick = () => $('settingsDialog').showModal();
@@ -336,6 +466,29 @@ for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.c
 const setSize = px => document.documentElement.style.setProperty('--reading', px + 'px');
 $('textSize').value = store.get('textSize', 17); setSize($('textSize').value); $('textSize').oninput = e => { setSize(e.target.value); store.set('textSize', Number(e.target.value)); };
 $('followVoice').checked = reader.follow = store.get('follow', true); $('followVoice').onchange = e => { reader.follow = e.target.checked; store.set('follow', reader.follow); };
+const drawClaude = ({ on, setup, links }) => {
+  $('claudeOn').checked = on; $('claudeSetup').hidden = !on; drawLinks(links);
+  $('copyClaudeCode').onclick = () => copy(setup.code, 'Copied. Run it once in a terminal.'); $('copyClaudeDesktop').onclick = () => copy(setup.desktop, 'Copied. In Claude, open Settings, Developer, Edit config.');
+};
+function drawLinks(links) {
+  for (const [which, button, state] of [['code', 'connectCode', 'codeState'], ['desktop', 'connectDesktop', 'desktopState']]) {
+    const link = links?.[which] || {}, b = $(button); b.disabled = !link.found && !link.on; b.textContent = link.on ? 'Disconnect' : link.old ? 'Update' : 'Connect';
+    $(state).textContent = link.on ? 'Connected' : link.old ? 'Connected to an earlier version' : link.found ? 'Not connected' : 'Not found on this PC';
+    b.onclick = async () => {
+      b.disabled = true; $(state).textContent = 'One moment…';
+      try { links = await api.claudeConnect({ which, on: !link.on }); toast(link.on ? 'Disconnected.' : which === 'code' ? 'Connected. Start a new Claude Code session to use it.' : 'Connected. Quit the Claude app completely and open it again.'); } catch (error) { toast(plain(error)); }
+      drawLinks(links);
+    };
+  }
+}
+const copy = async (text, done) => { await navigator.clipboard.writeText(text); toast(done); };
+$('claudeOn').onchange = async e => { try { drawClaude(await api.claudeAccess(e.target.checked)); } catch (error) { e.target.checked = !e.target.checked; toast('Claude access could not be changed. ' + plain(error)); } };
+api.claudeAccess().then(drawClaude, () => {}); api.ready();
+api.onClaudeSuggestions(({ id, picks, count }) => {
+  if (current?.id === id) { current.result.claude = picks; reader.setClaude(picks); }
+  const name = library.find(x => x.id === id)?.name || 'a transcript';
+  toast(`Claude looked at ${count} doubtful ${count === 1 ? 'spot' : 'spots'} in ${stem(name)}.`, current?.id === id ? undefined : { label: 'Open', run: () => openTranscript(id) });
+});
 $('checkUpdates').onclick = () => api.checkForUpdates();
 api.onAppUpdate(({ state, version, percent, manual }) => {
   const text = { checking: 'Checking…', available: `Version ${version} is downloading.`, 'up-to-date': 'You have the latest version.', downloading: `Downloading, ${percent}%`, downloaded: 'Ready. It installs when no recording is running.', installing: 'Restarting to install the update.', error: manual ? 'Updates work only in the installed app, or you are offline.' : '' }[state];
@@ -364,4 +517,4 @@ addEventListener('keydown', e => {
 for (const [name, first] of [['mode', 'whale'], ['people', 'one']]) { const m = document.querySelector(`[name=${name}][value="${store.get(name, first)}"]`); if (m) m.checked = true; }
 $('language').value = store.get('language', 'auto'); $('speakerCount').value = store.get('speakerCount', '0'); setModeNote(); setSpeed(speed);
 api.getNames().then(found => { lists = found; fillNames(); }, () => fillNames());
-applyTheme(); show('home'); loadLibrary(); document.fonts.ready.then(drawDrop);
+applyTheme(); show('home'); loadLibrary(); showStorage(); document.fonts.ready.then(drawDrop);
