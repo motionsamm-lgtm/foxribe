@@ -195,10 +195,13 @@ function tools(source) {
   };
 }
 
-// Listens on a pipe that only this Windows user can write to. Its random name and key are in `file`, for bridge.js.
+// Mac: a file in the app's own folder. Its address may have at most 103 characters.
+const socketFile = file => { const near = path.join(path.dirname(file), 'claude.sock'); return Buffer.byteLength(near) < 100 ? near : path.join(require('os').tmpdir(), `foxribe-${randomBytes(6).toString('hex')}.sock`); };
+
+// Listens on a pipe that only this user can write to. Its random name and key are in `file`, for bridge.js.
 function serve(source, file) {
   const run = tools(source), key = randomBytes(24).toString('hex');
-  const pipe = process.platform === 'win32' ? `\\\\.\\pipe\\whale-local-${randomBytes(12).toString('hex')}` : path.join(path.dirname(file), 'claude.sock');
+  const pipe = process.platform === 'win32' ? `\\\\.\\pipe\\whale-local-${randomBytes(12).toString('hex')}` : socketFile(file);
   const allowed = given => typeof given === 'string' && Buffer.byteLength(given) === key.length && timingSafeEqual(Buffer.from(given), Buffer.from(key));
   const sockets = new Set();
   const server = net.createServer(socket => {
@@ -222,6 +225,7 @@ function serve(source, file) {
     });
   });
   const forget = () => { try { if (JSON.parse(fs.readFileSync(file, 'utf8')).pipe === pipe) fs.rmSync(file); } catch {} };
+  if (process.platform !== 'win32') fs.rmSync(pipe, { force: true });          // left behind when the app did not close normally
   return {
     ready: new Promise((resolve, reject) => { server.once('error', reject); server.listen(pipe, () => {
       try { fs.writeFileSync(file, JSON.stringify({ pipe, key }), { mode: 0o600 }); resolve(); } catch (error) { server.close(); reject(error); } }); }),

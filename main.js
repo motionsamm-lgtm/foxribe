@@ -4,7 +4,8 @@ const fs = require('fs');
 const { createHash, randomUUID } = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const { spawn } = require('child_process');
-const { autoUpdater } = require('electron-updater');
+const mac = process.platform === 'darwin' ? require('./mac/app.js') : null;       // everything only a Mac needs
+const { autoUpdater } = mac ? {} : require('electron-updater');
 const Model = require('./ui/model.js');
 const claude = require('./claude/access.js');
 const Cuts = require('./claude/cuts.js');
@@ -17,12 +18,13 @@ const development = !app.isPackaged;
 const installedData = path.join(app.getPath('appData'), 'whale-local-transcriber');
 if (process.env.WHALE_USERDATA) app.setPath('userData', path.resolve(process.env.WHALE_USERDATA));
 else if (development) app.setPath('userData', path.join(app.getPath('appData'), 'whale-local-v2'));
+else if (mac) app.setPath('userData', mac.folders.data);
 const olderRoots = development && process.env.WHALE_OLD !== '0' ? [path.join(installedData, 'transcripts')] : [];
 
 // Give Chromium its own writable session/cache folder, and avoid multiple app
 // instances competing for the same persistent cache files on Windows.
 const sessionRoot = development || process.env.WHALE_USERDATA ? path.join(app.getPath('userData'), 'SessionData')
-  : path.join(process.env.LOCALAPPDATA || app.getPath('userData'), 'WhaleLocal', 'SessionData');
+  : mac ? mac.folders.cache : path.join(process.env.LOCALAPPDATA || app.getPath('userData'), 'WhaleLocal', 'SessionData');
 try {
   fs.mkdirSync(sessionRoot, { recursive: true });
   app.setPath('sessionData', sessionRoot);
@@ -41,8 +43,9 @@ if (!hasSingleInstanceLock) app.quit();
 // Transcripts, edits, names lists and settings: a permanent folder, apart from anything a cleanup tool may empty.
 const oldData = app.getPath('userData');
 const wantedData = process.env.WHALE_DATA ? path.resolve(process.env.WHALE_DATA)
-  : development || process.env.WHALE_USERDATA ? oldData : path.join(app.getPath('appData'), 'Whale Local');      // the name until 0.3.0; it stays, so nobody's transcripts move
+  : development || process.env.WHALE_USERDATA || mac ? oldData : path.join(app.getPath('appData'), 'Whale Local');      // the name until 0.3.0; it stays, so nobody's transcripts move
 const backupFolder = process.env.WHALE_DATA || process.env.WHALE_USERDATA ? wantedData + ' backups'
+  : mac && !development ? mac.folders.backups
   : path.join(process.env.LOCALAPPDATA || oldData, development ? 'WhaleLocal-dev' : 'WhaleLocal', 'Backups');
 const storage = { root: oldData, moved: 0, problem: '' };
 const inData = (...parts) => path.join(storage.root, ...parts);
@@ -76,6 +79,18 @@ function restartToInstallUpdateWhenIdle() {
   }, 2500);
 }
 
+// Mac: only a message with a link, because an app that Apple has not signed cannot replace itself.
+async function checkForMacVersion(manual) {
+  if (manual) sendUpdateStatus('checking');
+  try {
+    const found = await mac.lookForUpdate();
+    if (found) sendUpdateStatus('link', found); else if (manual) sendUpdateStatus('up-to-date', { version: app.getVersion() });
+  } catch (error) {
+    console.warn('The update check failed:', error.message);
+    if (manual) sendUpdateStatus('error', { manual: true });
+  }
+}
+
 function requestUpdateCheck(manual = false) {
   if (!app.isPackaged) {
     if (manual) sendUpdateStatus('error', { manual: true });
@@ -85,6 +100,7 @@ function requestUpdateCheck(manual = false) {
     updateCheckIsManual = true;
     sendUpdateStatus('checking');
   }
+  if (mac) return checkForMacVersion(manual);
   if (updateCheckInFlight) return updateCheckInFlight;
   updateCheckInFlight = autoUpdater.checkForUpdates()
     .catch(error => {
@@ -101,6 +117,7 @@ function requestUpdateCheck(manual = false) {
 
 function startAutomaticUpdates() {
   if (!app.isPackaged) return;
+  if (mac) { setTimeout(() => requestUpdateCheck(false), 12000); setInterval(() => requestUpdateCheck(false), 24 * 60 * 60 * 1000); return; }
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
   autoUpdater.allowPrerelease = false;
@@ -126,19 +143,22 @@ function startAutomaticUpdates() {
 }
 
 ipcMain.handle('check-for-updates', () => requestUpdateCheck(true));
+ipcMain.handle('open-update', (_, url) => { if (mac && /^https:\/\/github\.com\/motionsamm-lgtm\/foxribe\/releases\/tag\/mac-v[\w.-]+$/.test(url)) return shell.openExternal(url); });
+let quitting = false;       // Mac: closing the window only hides it, Quit really stops the app
 function createWindow() {
   win = new BrowserWindow({
     width: 1240, height: 820, minWidth: 720, minHeight: 520, show: false,
     backgroundColor: '#0f1420', title: 'Foxribe',
     ...(process.platform === 'win32' ? { titleBarStyle: 'hidden', titleBarOverlay: {
       color: '#0f1420', symbolColor: '#e8ecf6', height: 46
-    } } : {}),
-    icon: path.join(__dirname, 'assets', 'app-icon.ico'),
+    } } : mac ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 18, y: 16 } } : {}),
+    ...(mac ? {} : { icon: path.join(__dirname, 'assets', 'app-icon.ico') }),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true }
   });
   win.once('ready-to-show', () => { if (process.env.WHALE_HIDDEN !== '1') win.show(); });
-  win.removeMenu();
+  if (mac) mac.buildMenu(action => { win.show(); win.webContents.send('menu', action); }); else win.removeMenu();
   win.on('close', event => {
+    if (mac && !quitting) { event.preventDefault(); if (win.isFullScreen()) { win.once('leave-full-screen', () => win.hide()); win.setFullScreen(false); } else win.hide(); return; }
     if (!activeTranscriptions) return;
     event.preventDefault();
     win.webContents.send('close-blocked');
@@ -151,6 +171,7 @@ if (hasSingleInstanceLock) {
   app.on('second-instance', () => {
     if (!win) return;
     if (win.isMinimized()) win.restore();
+    if (mac) win.show();
     win.focus();
   });
   app.whenReady().then(async () => {
@@ -162,6 +183,7 @@ if (hasSingleInstanceLock) {
     startClaudeAccess().catch(error => console.warn('Claude access did not start:', error.message));
   });
 }
+app.on('activate', () => { if (win && !win.isDestroyed()) win.show(); });       // Mac: a click on the Dock icon
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 
 ipcMain.handle('pick-audio', async () => {
@@ -183,15 +205,15 @@ ipcMain.handle('set-window-theme', (_, { background, text }) => {
 
 function runEngine(args, onMessage = () => {}) {
   const engine = app.isPackaged
-    ? path.join(process.resourcesPath, 'engine', 'whale-engine.exe')
-    : path.join(__dirname, 'engine', '.venv', 'Scripts', 'python.exe');
+    ? path.join(process.resourcesPath, 'engine', mac ? 'whale-engine' : 'whale-engine.exe')
+    : path.join(__dirname, 'engine', '.venv', ...(mac ? ['bin', 'python'] : ['Scripts', 'python.exe']));
   const env = { ...process.env, PYTHONIOENCODING: 'utf-8', PYTHONUTF8: '1' };
   const localModels = path.join(__dirname, 'models', 'hf');
   if (development && fs.existsSync(localModels)) env.HF_HOME = localModels;
   const root = app.getPath('userData');
   fs.mkdirSync(root, { recursive: true });
   const child = spawn(engine, [...(app.isPackaged ? [] : [path.join(__dirname, 'engine', 'transcribe.py')]), ...args],
-    { windowsHide: true, cwd: root, env });
+    { windowsHide: true, cwd: root, env, detached: Boolean(mac) });       // Mac: a group of its own, so that stopping it stops its helpers too
   const run = { child, cancelled: false };
   run.finished = new Promise((resolve, reject) => {
     let pending = '', stderr = '', result;
@@ -241,7 +263,7 @@ async function readSetup() {
   Object.assign(setup, { parts, card, memory, free, drive });
 }
 // Without an NVIDIA card of at least 6 GB the second model cannot run, so its 7 GB are not downloaded.
-const usesSecond = () => setup.card && !(setup.memory && setup.memory < 5.5e9);
+const usesSecond = () => mac ? setup.memory >= 15e9 : setup.card && !(setup.memory && setup.memory < 5.5e9);
 const partsToGet = first => [first, 'large-v3', usesSecond() && 'second'].filter(part => part && !setup.parts?.[part]?.ready);
 
 function startSetup(first) {
@@ -268,7 +290,7 @@ function startSetup(first) {
 function pauseSetup() {
   const run = setup.run;
   if (!run) return;
-  setup.run = null; run.cancelled = true; run.child.kill();
+  setup.run = null; run.cancelled = true; if (mac) killGroup(run.child); else run.child.kill();
   Object.assign(setup, { state: 'paused', progress: null });
 }
 
@@ -291,7 +313,10 @@ ipcMain.handle('setup', async (_, action) => {
   }
   return setupStatus();
 });
-app.on('before-quit', pauseSetup);
+app.on('before-quit', event => {
+  if (mac && activeTranscriptions) { event.preventDefault(); win.show(); win.webContents.send('close-blocked'); return; }
+  quitting = true; pauseSetup();
+});
 
 // Resolves when the speech model for this mode is on the PC. run.stop makes Cancel work while waiting.
 function speechModel(mode, run, report) {
@@ -313,6 +338,7 @@ function speechModel(mode, run, report) {
   });
 }
 
+const killGroup = child => { try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); } };
 function stopRun(run) {
   if (!run || run.cancelled) return;
   run.cancelled = true;
@@ -321,7 +347,7 @@ function stopRun(run) {
   if (!run.child) return;
   // The engine starts one helper per model; stop the whole tree so the graphics card is freed.
   if (process.platform === 'win32') spawn('taskkill', ['/PID', String(run.child.pid), '/T', '/F'], { windowsHide: true });
-  else run.child.kill('SIGKILL');
+  else killGroup(run.child);
 }
 
 // One recording at a time, also when Claude asked for the other one: they share the graphics card.
@@ -613,6 +639,7 @@ const claudeLink = () => connect({ command: process.execPath, args: [path.join(a
   ...(process.env.WHALE_CLAUDE_HOME ? { home: process.env.WHALE_CLAUDE_HOME, configHome: process.env.WHALE_CLAUDE_HOME, appData: path.join(process.env.WHALE_CLAUDE_HOME, 'Roaming'), local: path.join(process.env.WHALE_CLAUDE_HOME, 'Local') } : {}) });
 ipcMain.handle('claude-connect', async (_, { which, on }) => {
   if (!['code', 'desktop'].includes(which) || typeof on !== 'boolean') throw new Error('Invalid request.');
+  if (mac && on && mac.temporaryPlace(process.execPath)) throw new Error('Move Foxribe to the Applications folder first, open it from there, and connect again.');
   await claudeLink().set(which, on); return claudeLink().status();
 });
 function claudeSetup() {
@@ -681,6 +708,7 @@ ipcMain.handle('link-recording', async (_, id) => {
 // words it could not find keep their guess, marked "est".
 async function measureTimes(id, lines) {
   if (!Model.guessed(lines)) return lines;
+  if (mac && activeTranscriptions && !usesSecond()) return lines;             // a Mac with 8 GB has no room for this next to a transcription
   const source = await sourceDirectory(id), result = await readJson(path.join(source, 'result.json'));
   let audio = null;
   for (const file of [path.join(transcriptDirectory(id), 'audio.webm'), path.join(source, 'audio.webm'), result.source]) {

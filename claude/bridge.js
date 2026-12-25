@@ -62,10 +62,11 @@ function request(tool, args) {
 let opening = null;
 function open() {
   const app = process.env.WHALE_OPEN || (/electron(\.exe)?$/i.test(process.execPath) || !process.versions.electron ? null : process.execPath);
-  if (!app || process.platform !== 'win32') return Promise.resolve(false);
+  if (!app || !['win32', 'darwin'].includes(process.platform)) return Promise.resolve(false);
   return opening ??= (async () => {
     const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE;
-    spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'explorer.exe'), [app], { detached: true, stdio: 'ignore', env }).on('error', () => {}).unref();
+    if (process.platform === 'darwin') spawn('/usr/bin/open', [app.replace(/(\.app)\/Contents\/.*$/, '$1')], { detached: true, stdio: 'ignore', env }).on('error', () => {}).unref();
+    else spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'explorer.exe'), [app], { detached: true, stdio: 'ignore', env }).on('error', () => {}).unref();
     for (let i = 0; i < 90; i++) {
       await wait(500); const place = read(file); if (!place) continue;
       if (await new Promise(resolve => { const s = net.connect(place.pipe, () => { s.destroy(); resolve(true); }); s.on('error', () => resolve(false)); })) return true;

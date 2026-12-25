@@ -4,7 +4,8 @@
 const fs = require('fs'), path = require('path'), os = require('os'), { spawn } = require('child_process');
 const NAME = 'foxribe', OLD = 'whale-local', exists = file => fs.promises.stat(file).then(() => true, () => false);
 
-module.exports = ({ command, args, env, home = os.homedir(), appData = process.env.APPDATA || '', local = process.env.LOCALAPPDATA || '', configHome = process.env.CLAUDE_CONFIG_DIR, search = process.env.PATH || '', now = Date.now }) => {
+module.exports = ({ command, args, env, home = os.homedir(), appData = process.env.APPDATA || '', local = process.env.LOCALAPPDATA || '', configHome = process.env.CLAUDE_CONFIG_DIR, search = process.env.PATH || '', now = Date.now, mac = process.platform === 'darwin' }) => {
+  const here = mac ? 'this Mac' : 'this PC';
   const entry = { command, args, env };
   // A connection made before the app was renamed keeps its name, so what people wrote around it still works.
   const nameIn = config => config.mcpServers?.[OLD] ? OLD : NAME, ours = config => config.mcpServers?.[nameIn(config)];
@@ -13,12 +14,18 @@ module.exports = ({ command, args, env, home = os.homedir(), appData = process.e
 
   // ---- Where they are ----
   async function codeProgram() {
+    if (mac) {            // an app that was opened from the Dock does not know the terminal's folders
+      const node = path.join(home, '.nvm', 'versions', 'node'), versions = (await fs.promises.readdir(node).catch(() => [])).sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
+      for (const place of [path.join(home, '.local', 'bin'), path.join(home, '.claude', 'local'), ...search.split(':').filter(Boolean), '/opt/homebrew/bin', '/usr/local/bin', path.join(home, '.npm-global', 'bin'), ...versions.map(v => path.join(node, v, 'bin'))]) if (await exists(path.join(place, 'claude'))) return path.join(place, 'claude');
+      return null;
+    }
     const places = [path.join(home, '.local', 'bin'), ...search.split(path.delimiter).filter(Boolean), path.join(appData, 'npm')];
     for (const name of ['claude.exe', 'claude.cmd']) for (const place of places) if (await exists(path.join(place, name))) return path.join(place, name);
     return null;
   }
   // The version from the Microsoft Store keeps its settings in a folder of its own.
   async function desktopFiles() {
+    if (mac) { const folder = path.join(home, 'Library', 'Application Support', 'Claude'); return await exists(folder) ? [path.join(folder, 'claude_desktop_config.json')] : []; }
     const out = []; if (appData && await exists(path.join(appData, 'Claude'))) out.push(path.join(appData, 'Claude'));
     const packages = path.join(local, 'Packages');
     for (const name of await fs.promises.readdir(packages).catch(() => [])) if (/^Claude_/i.test(name)) { const folder = path.join(packages, name, 'LocalCache', 'Roaming', 'Claude'); if (await exists(folder)) out.push(folder); }
@@ -49,6 +56,7 @@ module.exports = ({ command, args, env, home = os.homedir(), appData = process.e
       const shell = /\.cmd$/i.test(program), quote = s => `"${s}"`;
       if (shell && [program, ...list].some(s => /["%!^&|<>]/.test(s))) return reject(new Error('The path of Foxribe has a character that cannot be passed on. Copy the command and run it yourself.'));
       const settings = { windowsHide: true, cwd: home, env: { ...process.env, ...(configHome ? { CLAUDE_CONFIG_DIR: configHome } : {}) } };
+      if (mac) settings.env.PATH = [path.dirname(program), search, '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'].filter(Boolean).join(':');      // a copy from npm needs node
       const child = shell ? spawn(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${[program, ...list].map(quote).join(' ')}"`], { ...settings, windowsVerbatimArguments: true }) : spawn(program, list, settings);
       let said = ''; for (const stream of [child.stdout, child.stderr]) stream.on('data', d => { said = (said + d).slice(-2000); });
       const timer = setTimeout(() => child.kill(), 60000);
@@ -56,7 +64,7 @@ module.exports = ({ command, args, env, home = os.homedir(), appData = process.e
     });
   }
   async function code(on) {
-    const program = await codeProgram(); if (!program) throw new Error('Claude Code was not found on this PC. Install it first, or copy the command and run it where Claude Code is.');
+    const program = await codeProgram(); if (!program) throw new Error(`Claude Code was not found on ${here}. Install it first, or copy the command and run it where Claude Code is.`);
     const config = await readConfig(codeFile), name = nameIn(config), had = ours(config), backup = await backUp(codeFile);
     if (had) await run(program, ['mcp', 'remove', name, '--scope', 'user']);
     if (on) await run(program, ['mcp', 'add', name, '--scope', 'user', ...Object.entries(env).flatMap(([k, v]) => ['-e', `${k}=${v}`]), '--', command, ...args]);
@@ -67,7 +75,7 @@ module.exports = ({ command, args, env, home = os.homedir(), appData = process.e
 
   // ---- Claude desktop app: only our entry in its settings file ----
   async function desktop(on) {
-    const files = await desktopFiles(); if (!files.length) throw new Error('The Claude desktop app was not found on this PC. Install it and open it once, then try again.');
+    const files = await desktopFiles(); if (!files.length) throw new Error(`The Claude desktop app was not found on ${here}. Install it and open it once, then try again.`);
     const configs = []; for (const file of files) configs.push(await readConfig(file));         // read all first: nothing changes when one is unreadable
     let backup = null;
     for (const [i, file] of files.entries()) {

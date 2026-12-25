@@ -9,6 +9,14 @@ const settings = api.settings ? structuredClone(api.settings) : Object.fromEntri
 const saveSettings = () => api.saveSettings(settings).catch(() => {});
 const store = { get: (key, fallback) => settings[key] ?? fallback, set: (key, value) => { if (JSON.stringify(settings[key]) === JSON.stringify(value)) return; settings[key] = value; saveSettings(); } };
 if (!api.settings) saveSettings();
+// On a Mac the same window says Mac things. Runs once, before anything is drawn.
+if (api.mac) {
+  document.documentElement.classList.add('mac');
+  const say = text => text.replace(/\bthis PC\b/g, 'this Mac').replace('Ctrl+Y', '⇧⌘Z').replace(/Ctrl\+/g, '⌘');
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); while (walk.nextNode()) if (say(walk.currentNode.data) !== walk.currentNode.data) walk.currentNode.data = say(walk.currentNode.data);
+  for (const n of document.querySelectorAll('[title]')) n.title = say(n.title);
+}
+const PC = api.mac ? 'Mac' : 'PC';
 const plain = error => String(error?.message || error).replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
 const stem = name => name.replace(/\.[^.]+$/, '');
 
@@ -20,7 +28,7 @@ function toast(message, action) {
 }
 
 // ---- Themes ---------------------------------------------------------------------------------------
-const THEMES = window.WHALE_THEMES = [['system', 'Follow Windows'], ['midnight', 'Midnight'], ['paper', 'Paper'], ['deepsea', 'Deep Sea'], ['ember', 'Ember'], ['mono', 'Mono'], ['violet', 'Violet Night']];
+const THEMES = window.WHALE_THEMES = [['system', api.mac ? 'Follow macOS' : 'Follow Windows'], ['midnight', 'Midnight'], ['paper', 'Paper'], ['deepsea', 'Deep Sea'], ['ember', 'Ember'], ['mono', 'Mono'], ['violet', 'Violet Night']];
 const lightWindows = matchMedia('(prefers-color-scheme: light)');
 let theme = store.get('theme2', { light: 'paper', system: 'system' }[localStorage.getItem('whale-theme')] || 'midnight');      // 0.1 kept its choice under another name
 function applyTheme() {
@@ -192,16 +200,16 @@ function drawSetup(status) {
     $('setupBar').value = done / total;
     $('setupText').textContent = (note ? note + '. ' : '') + `${label}: ${gb(done)} of ${gb(total)} GB` + (speed && !note ? `, ${(speed / 1e6).toFixed(1)} MB/s` : '') + (seconds && !note ? `, about ${wait(seconds)} left.` : '.') + usable;
   } else if (state === 'ask') $('setupText').textContent = `One download, once. After that everything works without internet. ${left.length > 1 ? `The first ${gb(parts['large-v3'].size)} GB are enough to start; the rest comes while you work. ` : ''}` +
-    (free && room > free ? `Drive ${drive} has only ${gb(free)} GB free and ${gb(room)} GB is needed: free up some space first.` : `Needs ${gb(room)} GB on drive ${drive}, ${gb(free)} GB is free.`);
+    (api.mac ? (free && room > free ? `This Mac has only ${gb(free)} GB free and ${gb(room)} GB is needed: free up some space first.` : `Needs ${gb(room)} GB of space, ${gb(free)} GB is free.`) : free && room > free ? `Drive ${drive} has only ${gb(free)} GB free and ${gb(room)} GB is needed: free up some space first.` : `Needs ${gb(room)} GB on drive ${drive}, ${gb(free)} GB is free.`);
   else $('setupText').textContent = state === 'failed' ? error : state === 'paused' ? 'It goes on from where it stopped.' + usable : 'Starting the download.' + usable;
 }
 const wait = seconds => seconds < 90 ? 'a minute' : seconds < 5400 ? `${Math.round(seconds / 60)} min` : `${(seconds / 3600).toFixed(1)} hours`;
 // Without a card that can run the models, say what to expect and what to pick.
 function drawCard({ card, memory, parts, state }) {
-  const small = card && memory && memory < 5.5e9, show = parts && (!card || small); $('cardText').hidden = !show; if (!show) return;
-  $('cardText').textContent = card ? `Your graphics card has ${Math.round(memory / 1.07e9)} GB of memory. That is enough for one model, so Best works like Balanced here: no second check.`
+  const small = card && memory && memory < (api.mac ? 15e9 : 5.5e9), show = parts && (!card || small); $('cardText').hidden = !show; if (!show) return;
+  $('cardText').textContent = api.mac ? `This Mac has ${Math.round(memory / 2 ** 30)} GB of memory. That is enough for one model at a time, so Best works like Balanced here: no second check. Two models need 16 GB.` : card ? `Your graphics card has ${Math.round(memory / 1.07e9)} GB of memory. That is enough for one model, so Best works like Balanced here: no second check.`
     : 'No NVIDIA graphics card was found, so the processor does the work. That is much slower: count on several minutes for one minute of audio with Best or Balanced. Fast is the better choice here. If this PC has an NVIDIA card, install its newest driver and restart.';
-  if (state === 'ready' || state === 'checking') { $('setup').hidden = false; $('setup').dataset.state = 'card'; $('setupTitle').textContent = card ? 'One model on this PC' : 'Runs on the processor'; }
+  if (state === 'ready' || state === 'checking') { $('setup').hidden = false; $('setup').dataset.state = 'card'; $('setupTitle').textContent = card ? `One model on this ${PC}` : 'Runs on the processor'; }
 }
 api.onSetup(drawSetup); api.setup('status').then(drawSetup, () => {});
 
@@ -474,7 +482,7 @@ const drawClaude = ({ on, setup, links }) => {
 function drawLinks(links) {
   for (const [which, button, state] of [['code', 'connectCode', 'codeState'], ['desktop', 'connectDesktop', 'desktopState']]) {
     const link = links?.[which] || {}, b = $(button); b.disabled = !link.found && !link.on; b.textContent = link.on ? 'Disconnect' : link.old ? 'Update' : 'Connect';
-    $(state).textContent = link.on ? 'Connected' : link.old ? 'Connected to an earlier version' : link.found ? 'Not connected' : 'Not found on this PC';
+    $(state).textContent = link.on ? 'Connected' : link.old ? 'Connected to an earlier version' : link.found ? 'Not connected' : `Not found on this ${PC}`;
     b.onclick = async () => {
       b.disabled = true; $(state).textContent = 'One moment…';
       try { links = await api.claudeConnect({ which, on: !link.on }); toast(link.on ? 'Disconnected.' : which === 'code' ? 'Connected. Start a new Claude Code session to use it.' : 'Connected. Quit the Claude app completely and open it again.'); } catch (error) { toast(plain(error)); }
@@ -491,9 +499,24 @@ api.onClaudeSuggestions(({ id, picks, count }) => {
   toast(`Claude looked at ${count} doubtful ${count === 1 ? 'spot' : 'spots'} in ${stem(name)}.`, current?.id === id ? undefined : { label: 'Open', run: () => openTranscript(id) });
 });
 $('checkUpdates').onclick = () => api.checkForUpdates();
-api.onAppUpdate(({ state, version, percent, manual }) => {
+api.onAppUpdate(({ state, version, percent, manual, url }) => {
+  if (state === 'link') {       // Mac: Foxribe cannot replace itself there
+    const open = () => api.openUpdate(url), b = element('button', 'Open the download page'); b.type = 'button'; b.onclick = open;
+    $('updateStatus').replaceChildren(`New version available: ${version}. `, b); return toast(`New version available: ${version}.`, { label: 'Download', run: open });
+  }
   const text = { checking: 'Checking…', available: `Version ${version} is downloading.`, 'up-to-date': 'You have the latest version.', downloading: `Downloading, ${percent}%`, downloaded: 'Ready. It installs when no recording is running.', installing: 'Restarting to install the update.', error: manual ? 'Updates work only in the installed app, or you are offline.' : '' }[state];
   if (text) { $('updateStatus').textContent = text; if (state === 'installing') toast(text); }
+});
+
+// ---- Mac menu bar ----
+api.onMenu(action => {
+  const typing = document.activeElement?.matches('input, textarea, [contenteditable]'), dialog = document.querySelector('dialog[open]'), open = !$('readerView').hidden && !dialog;
+  if (action === 'undo' || action === 'redo') { if (typing) document.execCommand(action); else if (open) reader[action](); }
+  else if (action === 'find') { if (open) openFind(); }
+  else if (dialog) return;
+  else if (action === 'settings') $('openSettings').click();
+  else if (action === 'updates') { $('openSettings').click(); $('checkUpdates').click(); }
+  else if (action === 'open') { show('home'); $('dropzone').click(); }
 });
 
 // ---- Keyboard ----

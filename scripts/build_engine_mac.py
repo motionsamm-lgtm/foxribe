@@ -67,7 +67,10 @@ def main():
         raise SystemExit('This engine can only be built on a Mac with an Apple chip.')
     packages()
     import PyInstaller.__main__ as builder
-    builder.run(['--noconfirm', '--clean', '--onedir', '--console', '--name', 'whale-engine', '--log-level', 'WARN', '--paths', str(E), '--target-arch', 'arm64',
+    import mlx_audio
+    speech = Path(mlx_audio.__file__).parent       # it looks at its own folders when it starts; only these two models are used
+    folders = [a for m in ('stt/models/whisper', 'stt/models/qwen3_asr') for a in ('--add-data', f'{speech / m}:mlx_audio/{m}')]
+    builder.run(['--noconfirm', '--clean', '--onedir', '--console', '--name', 'whale-engine', '--log-level', 'WARN', '--paths', str(E), '--target-arch', 'arm64', *folders,
                  '--distpath', str(E / 'dist'), '--workpath', str(ROOT / 'build/pyinstaller'), '--specpath', str(ROOT / 'build/pyinstaller'),
                  *[a for c in COLLECT for a in ('--collect-all', c)], *[a for m in OWN for a in ('--hidden-import', m)],
                  *[a for m in LEAVE for a in ('--exclude-module', m)], str(E / 'transcribe.py')])

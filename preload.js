@@ -41,5 +41,8 @@ contextBridge.exposeInMainWorld('transcriber', {
   ready: () => ipcRenderer.send('window-ready'),
   onClaudeSuggestions: listen('claude-suggestions'),
   checkForUpdates: call('check-for-updates'),
-  onAppUpdate: listen('app-update-status')
+  onAppUpdate: listen('app-update-status'),
+  mac: process.platform === 'darwin',
+  openUpdate: call('open-update'),
+  onMenu: listen('menu')
 });
