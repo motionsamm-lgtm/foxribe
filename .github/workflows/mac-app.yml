@@ -72,6 +72,14 @@ jobs:
           npm install -g --no-audit --no-fund @anthropic-ai/claude-code
           export WHALE_TEST_CLAUDE="$(command -v claude)"
           for t in mac connect claude model cuts storage; do echo "== $t"; node bench/test_$t.js 2>&1 | tail -4; test "${PIPESTATUS[0]}" = 0; done
+      - name: Menu bar, shortcuts, closing and quitting
+        env:
+          WHALE_HIDDEN: '0'
+          WHALE_STEPS: bench/steps_mac_menu.js
+        run: |
+          export WHALE_USERDATA="$RUNNER_TEMP/menu"
+          npx electron bench/app_test.js 2>&1 | tee "$RUNNER_TEMP/menu.log" | tail -20
+          grep -q 'STEPS OK' "$RUNNER_TEMP/menu.log"
       - name: First start with the normal Mac folders
         env:
           WHALE_REAL_FOLDERS: '1'
