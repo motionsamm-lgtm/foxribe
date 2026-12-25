@@ -24,7 +24,12 @@ module.exports = async ({ js, until, shot, wait, restart }) => {
   const id = await js('return api.listTranscripts().then(l => l.find(t => t.name === "retakes.wav").id)');
   const text = await call('read_transcript', { id }); assert.match(text, /mistake/i); assert.match(text, /weeks/i); console.log('ok  transcribed from Claude:', text.split('\n').slice(-2).join(' / ').slice(0, 300));
   await js(`return openTranscript('${id}').then(() => 1)`); await wait(1500); await shot('mac-3-transcript');
-  await js("document.querySelector('#play').click()"); await wait(1500); assert.ok(await js('return player.time') > .3, 'no playback'); await js("document.querySelector('#play').click()"); console.log('ok  the recording plays');
+  // A build Mac has no speaker, and then sound never starts. Without an output device the player still has to read and play the file.
+  const sound = await js(`const a = $('audio'); for (let i = 0; i < 50 && a.readyState < 3; i++) await new Promise(r => setTimeout(r, 100));
+    const speakers = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput').length; if (!speakers) await a.setSinkId({ type: 'none' });
+    $('play').click(); await new Promise(r => setTimeout(r, 2500)); const now = a.currentTime; $('play').click(); player.seek(5); await new Promise(r => setTimeout(r, 500));
+    return { speakers, ready: a.readyState, error: a.error?.message, length: a.duration, now, after: player.time, wave: Boolean(player.peaks) }`);
+  console.log('playback', JSON.stringify(sound)); assert.ok(!sound.error && sound.length > 10 && sound.now > .3 && Math.abs(sound.after - 5) < .2 && sound.wave, 'no playback'); console.log('ok  the recording plays');
 
   const out = path.join(os.tmpdir(), 'foxribe export ü'); fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out);
   await call('export_transcript', { id, formats: ['txt', 'srt', 'json'], folder: out }); const files = fs.readdirSync(out).sort(); assert.deepEqual(files.map(f => path.extname(f)), ['.json', '.srt', '.txt']);
