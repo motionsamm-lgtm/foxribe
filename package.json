@@ -10,7 +10,8 @@
   },
   "scripts": {
     "start": "node scripts/prepare-icon.js && electron .",
-    "dist:win": "node scripts/prepare-icon.js && electron-builder --win nsis --x64 --publish never"
+    "dist:win": "node scripts/prepare-icon.js && electron-builder --win nsis --x64 --publish never",
+    "dist:mac": "electron-builder --mac dmg --arm64 --publish never"
   },
   "devDependencies": {
     "electron": "45.3.4",
@@ -64,6 +65,32 @@
     ],
     "directories": {
       "output": "release"
+    },
+    "mac": {
+      "files": [
+        "mac/*.js"
+      ],
+      "icon": "assets/app-icon.icns",
+      "category": "public.app-category.productivity",
+      "minimumSystemVersion": "14.0",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
+      "publish": null,
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "artifactName": "Foxribe-Mac-${version}-arm64.${ext}"
+    },
+    "dmg": {
+      "title": "Foxribe",
+      "sign": false,
+      "writeUpdateInfo": false
     },
     "win": {
       "icon": "assets/app-icon.ico",

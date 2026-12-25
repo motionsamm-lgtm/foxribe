@@ -39,3 +39,14 @@ NVIDIA's files are not open source. You may use them as part of Foxribe, not tak
 Straight from python.org, pytorch.org and pypi.org to your PC, not shared by this project: Python (PSF), [PyTorch](https://github.com/pytorch/pytorch) (BSD 3-Clause and others, with NVIDIA's runtime files), [Transformers](https://github.com/huggingface/transformers), Accelerate and safetensors (Apache 2.0), and small packages under MIT, BSD, Apache 2.0, MPL 2.0 and PSF licences. Every file and its checksum is listed in [engine/pack.json](engine/pack.json).
 
 Foxribe is not made or supported by OpenAI, Alibaba Cloud, NVIDIA, Adobe or Anthropic. Their names belong to them.
+
+## The Mac app (beta)
+
+The same parts, without CTranslate2's speech model files, NVIDIA's files, PyTorch and Transformers. Instead:
+
+| Part | Licence |
+|---|---|
+| [MLX](https://github.com/ml-explore/mlx) by Apple | MIT |
+| [mlx-audio](https://github.com/Blaizzy/mlx-audio) by Prince Canuma | MIT |
+
+It downloads the models from their makers' own pages: [Whisper large-v3](https://huggingface.co/openai/whisper-large-v3) (Apache 2.0) and [large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) (MIT) by OpenAI, and the two Qwen models above. Every file and its checksum is listed in [engine/pack-mac.json](engine/pack-mac.json). The x264 and x265 encoders are left out here too ([how](scripts/build_engine_mac.py)). The licences are in `Contents/Resources/licences` inside the app.

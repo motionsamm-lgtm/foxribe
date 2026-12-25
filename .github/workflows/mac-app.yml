@@ -1,13 +1,12 @@
 name: Build Foxribe for Mac
 
-# Macs with an Apple chip only. A push to mac-beta builds and tests. A tag like mac-v0.4.0-beta.1 also publishes a pre-release.
+# Macs with an Apple chip only. A push to mac-beta builds the app and tests it. Nothing is published here:
+# a tested disk image goes by hand into a pre-release with a tag like mac-v0.4.0-beta.1, never into the latest release.
 # Windows has its own workflow and its own tags (v0.3.1); nothing here touches them.
 on:
   workflow_dispatch:
   push:
     branches: [mac-beta]
-    tags:
-      - 'mac-v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+'
 
 permissions:
   contents: read
@@ -17,9 +16,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        system: [macos-15, macos-26, macos-14]
+        system: [macos-15, macos-26, macos-latest]
     runs-on: ${{ matrix.system }}
-    timeout-minutes: 100
+    timeout-minutes: 120
     steps:
       - name: What this Mac is
         run: |
@@ -38,11 +37,61 @@ jobs:
         run: |
           python bench/test_packs.py
           python bench/test_text.py engine/dist/whale-engine/whale-engine
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build the app
+        env:
+          VERSION: 0.4.0-beta.1
+        run: |
+          npm ci --no-audit --no-fund
+          npm run dist:mac -- -c.extraMetadata.version="$VERSION"
+          ls -la release; test ! -e release/latest-mac.yml
+          APP=release/mac-arm64/Foxribe.app
+          codesign --verify --deep --strict --verbose=1 "$APP"
+          codesign -dv "$APP" 2>&1 | grep -i 'signature\|identifier'
+          lipo -archs "$APP/Contents/MacOS/Foxribe" | grep -x arm64
+          /usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' -c 'Print CFBundleShortVersionString' -c 'Print CFBundleIconFile' "$APP/Contents/Info.plist"
+      - name: Keep the app
+        uses: actions/upload-artifact@v4
+        with:
+          name: Foxribe-Mac-${{ matrix.system }}
+          path: release/*.dmg
+          compression-level: 0
+          retention-days: 3
+      - name: Install from the disk image, as a user would
+        run: |
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/disk" release/*.dmg
+          ls -la "$RUNNER_TEMP/disk"
+          ditto "$RUNNER_TEMP/disk/Foxribe.app" /Applications/Foxribe.app
+          hdiutil detach "$RUNNER_TEMP/disk"
+          codesign --verify --deep --strict /Applications/Foxribe.app
+          spctl --assess --type execute /Applications/Foxribe.app || echo "As expected: not known to Apple, so the first start needs Open Anyway"
+      - name: App tests without a model
+        run: |
+          npm install -g --no-audit --no-fund @anthropic-ai/claude-code
+          export WHALE_TEST_CLAUDE="$(command -v claude)"
+          for t in mac connect claude model cuts storage; do echo "== $t"; node bench/test_$t.js 2>&1 | tail -4; test "${PIPESTATUS[0]}" = 0; done
+      - name: First start with the normal Mac folders
+        env:
+          WHALE_REAL_FOLDERS: '1'
+          WHALE_HIDDEN: '0'
+        run: node bench/installed_test.js /Applications/Foxribe.app/Contents/MacOS/Foxribe "$RUNNER_TEMP/first" bench/steps_mac_folders.js
       - name: Make the recordings
+        if: ${{ !cancelled() }}
         run: python bench/made_up.py clips "$RUNNER_TEMP/made-up"
       - name: Download the models, stop halfway, continue
         run: python bench/made_up.py download "$RUNNER_TEMP/home" engine/dist/whale-engine/whale-engine large-v3-turbo large-v3 second
+      - name: The app, from Claude's request to the trim
+        if: ${{ !cancelled() }}
+        env:
+          WHALE_HIDDEN: '0'
+          WHALE_MEMORY: '16e9'
+        run: |
+          export WHALE_HOME="$RUNNER_TEMP/home" WHALE_CLIPS="$RUNNER_TEMP/made-up" WHALE_CLAUDE_HOME="$RUNNER_TEMP/claude-home" WHALE_LOG_FOLDER="$RUNNER_TEMP/app/data"
+          node bench/installed_test.js /Applications/Foxribe.app/Contents/MacOS/Foxribe "$RUNNER_TEMP/app" bench/steps_mac.js
       - name: Transcribe with both models
+        if: ${{ !cancelled() }}
         env:
           WHALE_MEMORY: '16e9'          # this Mac has less; the models take turns, so it can still show the full check
         run: WHALE_HOME="$RUNNER_TEMP/home" python bench/made_up.py run "$RUNNER_TEMP/made-up" mac engine/dist/whale-engine/whale-engine
@@ -59,4 +108,5 @@ jobs:
           path: |
             ${{ runner.temp }}/made-up
             !${{ runner.temp }}/made-up/*/speaker-models
+            logs/shots
           retention-days: 3

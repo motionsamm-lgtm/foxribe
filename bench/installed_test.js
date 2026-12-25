@@ -1,14 +1,16 @@
 // Drives an installed (packaged) copy of the app, kept apart from the real one by its own data folders:
 //   node bench/installed_test.js <app.exe> <folder for its data> <steps file>
+// WHALE_REAL_FOLDERS=1 uses the app's normal folders. Only on a build machine, never on a computer where Foxribe is in use.
 // The steps file exports async ({ js, until, shot, wait, restart }) => {}.
 const { spawn } = require('child_process'), fs = require('fs'), path = require('path');
 const [exe, folder, steps] = process.argv.slice(2).map(p => path.resolve(p));
 const shots = path.join(__dirname, '../logs/shots'), port = 9377, wait = ms => new Promise(r => setTimeout(r, ms));
+const real = process.env.WHALE_REAL_FOLDERS === '1' && process.env.GITHUB_ACTIONS === 'true';
 fs.mkdirSync(shots, { recursive: true });
 let child, socket, next = 1; const replies = new Map();
 const send = (method, params = {}) => new Promise((resolve, reject) => { replies.set(next, [resolve, reject]); socket.send(JSON.stringify({ id: next++, method, params })); });
 async function start() {
-  const env = { ...process.env, WHALE_USERDATA: path.join(folder, 'data'), WHALE_HOME: process.env.WHALE_HOME || path.join(folder, 'home'), HF_HOME: process.env.HF_HOME || path.join(folder, 'no-cache'), WHALE_HIDDEN: '1' };
+  const env = real ? { ...process.env } : { ...process.env, WHALE_USERDATA: path.join(folder, 'data'), WHALE_HOME: process.env.WHALE_HOME || path.join(folder, 'home'), HF_HOME: process.env.HF_HOME || path.join(folder, 'no-cache'), WHALE_HIDDEN: process.env.WHALE_HIDDEN ?? '1' };
   child = spawn(exe, [`--remote-debugging-port=${port}`], { env, stdio: 'ignore' });
   let page; for (let i = 0; i < 100 && !page; i++) { await wait(300); page = await fetch(`http://127.0.0.1:${port}/json`).then(r => r.json()).then(l => l.find(t => t.type === 'page' && t.url.endsWith('index.html'))).catch(() => null); }
   if (!page) throw new Error('The app did not open.');

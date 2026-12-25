@@ -175,6 +175,7 @@ if (hasSingleInstanceLock) {
     win.focus();
   });
   app.whenReady().then(async () => {
+    if (mac) mac.logStart();
     await openStorage();
     createWindow();
     setTimeout(backUp, 8000); setInterval(backUp, 6 * 3600e3);
@@ -240,6 +241,7 @@ function runEngine(args, onMessage = () => {}) {
       resolve(result);
     });
   });
+  if (mac) mac.watchEngine(run, args);
   return run;
 }
 
