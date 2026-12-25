@@ -1,6 +1,6 @@
 <h1 align="center"><img src="docs/images/banner.png" alt="Foxribe: fast, accurate transcription on your own PC" width="800"></h1>
 <p align="center">Transcription for Windows that stays on your PC.<br>It listens twice, marks the words it is not sure of, and can cut the retakes out of a recording.</p>
-<p align="center"><a href="https://github.com/motionsamm-lgtm/foxribe/releases/latest"><b>Download for Windows</b></a> · <a href="CHANGELOG.md">What's new</a> · <a href="https://github.com/motionsamm-lgtm/foxribe/issues/new/choose">Report a problem</a></p>
+<p align="center"><a href="https://github.com/motionsamm-lgtm/foxribe/releases/latest"><b>Download for Windows</b></a> · <a href="https://motionsamm-lgtm.github.io/foxribe/">Website</a> · <a href="CHANGELOG.md">What's new</a> · <a href="https://github.com/motionsamm-lgtm/foxribe/issues/new/choose">Report a problem</a></p>
 
 ![A transcript with the doubtful words underlined](docs/images/transcript.png)
 
