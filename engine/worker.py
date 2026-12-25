@@ -10,11 +10,19 @@ for stream in (sys.stdin, sys.stdout, sys.stderr):
     if stream:
         stream.reconfigure(encoding='utf-8', errors='replace' if stream is sys.stderr else 'strict')
 import decide
+import mac
 from audio import cut
 
 
 def emit(**data):
     print(json.dumps(data, ensure_ascii=False), flush=True)
+
+
+def ways(job):
+    """The processors to try, best first. A Mac has one: MLX on the Apple chip."""
+    if mac.MLX:
+        return [('mlx', 'float16')]
+    return [('cpu', 'int8')] if job.get('device') == 'cpu' else [('cuda', 'float16'), ('cuda', 'int8_float16'), ('cpu', 'int8')]
 
 
 class WhisperWorker:
@@ -30,7 +38,7 @@ class WhisperWorker:
         from whisper_asr import Whisper
         job = self.job
         chunks, clips = job['chunks'], self.clips()
-        tries = [('cpu', 'int8')] if job.get('device') == 'cpu' else [('cuda', 'float16'), ('cuda', 'int8_float16'), ('cpu', 'int8')]
+        tries = ways(job)
         for n, (device, precision) in enumerate(tries):
             try:
                 if device == 'cpu' and job.get('device') != 'cpu':
@@ -63,7 +71,7 @@ class WhisperWorker:
         expose_nvidia_runtime()
         from whisper_asr import Whisper
         job = self.job
-        tries = [('cpu', 'int8')] if job.get('device') == 'cpu' else [('cuda', 'float16'), ('cuda', 'int8_float16'), ('cpu', 'int8')]
+        tries = ways(job)
         for n, (device, precision) in enumerate(tries):
             try:
                 if device == 'cpu' and job.get('device') != 'cpu':
@@ -84,14 +92,14 @@ class WhisperWorker:
         expose_nvidia_runtime()
         from whisper_asr import Whisper
         job = self.job
-        for device, precision in [('cpu', 'int8')] if job.get('device') == 'cpu' else [('cuda', 'float16'), ('cuda', 'int8_float16'), ('cpu', 'int8')]:
+        for device, precision in ways(job):
             try:
                 engine = Whisper(job['model'], device, precision)
                 sounds = [cut(self.audio, c['start'], c['end']) for c in command['clips']]
                 language = engine.detect_language(sounds[:6]) if job['language'] == 'auto' else job['language']
                 return [engine.time_words(sound, language, c['words']) for sound, c in zip(sounds, command['clips'])]
             except Exception as error:
-                if device == 'cpu':
+                if device in ('cpu', 'mlx'):
                     raise
                 print(f'{device}/{precision} failed: {error}', file=sys.stderr)
 
@@ -108,6 +116,9 @@ class WhisperWorker:
 
 class QwenWorker:
     def __init__(self, job, audio):
+        if mac.MLX:
+            from qwen_mlx import QwenMlx
+            self.engine = QwenMlx(job, audio, emit); return
         from gpu import borrow_nvidia_runtime
         borrow_nvidia_runtime()
         from qwen_asr_local import Qwen

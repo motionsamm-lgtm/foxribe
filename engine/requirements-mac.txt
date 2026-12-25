@@ -1,0 +1,5 @@
+# The Mac engine (Apple chips). Used with -c engine/constraints.txt; scripts/build_engine_mac.py adds MLX itself.
+faster-whisper==1.1.1
+requests>=2.31,<3
+av==18.1.1
+sherpa-onnx==1.12.28

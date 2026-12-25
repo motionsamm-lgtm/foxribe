@@ -6,10 +6,11 @@ The installer stays small and works without any of this file's downloads being c
 pack.json holds every address, size and checksum (scripts/make_pack.py writes it). download.py fetches them."""
 import json, os, shutil, struct, sys, time, zipfile, zlib
 from pathlib import Path
+import mac
 
 FROZEN = getattr(sys, 'frozen', False)
 SOURCE = Path(sys.executable).resolve().parent.parent / 'engine-src' if FROZEN else Path(__file__).resolve().parent
-HOME = Path(os.environ.get('WHALE_HOME') or Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'WhaleLocal')
+HOME = Path(os.environ.get('WHALE_HOME') or (Path.home() / 'Library/Application Support/Foxribe' if mac.MAC else Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'WhaleLocal'))
 ASR, ALIGN = 'Qwen/Qwen3-ASR-1.7B-hf', 'Qwen/Qwen3-ForcedAligner-0.6B-hf'
 LABEL = {'large-v3': 'Speech model', 'large-v3-turbo': 'Quick speech model', ASR: 'Second model', ALIGN: 'Word timing model'}
 SKIP = ('torch/include/', 'torch/share/')          # only for compiling, and very long paths
@@ -23,7 +24,7 @@ class SetupError(Exception):
 def pack():
     global _pack
     if _pack is None:
-        _pack = json.loads((SOURCE / 'pack.json').read_text(encoding='utf-8'))
+        _pack = json.loads((SOURCE / ('pack-mac.json' if mac.MLX else 'pack.json')).read_text(encoding='utf-8'))
     return _pack
 
 
@@ -46,7 +47,9 @@ def model_path(name):
 
 
 def second_python():
-    """The program that runs the second model, or None when it is not installed yet."""
+    """The program that runs the second model, or None when it is not installed yet. On a Mac both models are part of this program."""
+    if mac.MLX:
+        return sys.executable
     if not FROZEN and not os.environ.get('WHALE_HOME'):
         return sys.executable
     for version in (pack()['version'], *pack().get('also', [])):          # 'also': earlier installations with the same packages
@@ -61,6 +64,8 @@ def ready(part):
 
 
 def has_card():
+    if mac.MLX:
+        return True
     try:
         from gpu import expose_nvidia_runtime
         expose_nvidia_runtime()
@@ -71,7 +76,9 @@ def has_card():
 
 
 def card_memory():
-    """Bytes of memory on the biggest NVIDIA card, 0 when that cannot be told."""
+    """Bytes of memory on the biggest NVIDIA card, 0 when that cannot be told. On a Mac: all memory, which the chip shares."""
+    if mac.MLX:
+        return mac.memory()
     try:
         import ctypes
         nvml = ctypes.WinDLL(str(Path(os.environ.get('SystemRoot', 'C:/Windows')) / 'System32' / 'nvml.dll'))
@@ -161,23 +168,35 @@ def install_tools(files, folder, tick):
     shutil.rmtree(folder, ignore_errors=True)
 
 
-def run(parts, emit):
+def only_one(lock):
+    """Fails when another window is downloading. The lock goes away with the program that holds it."""
+    if os.name != 'nt':
+        import fcntl
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB); return
     import msvcrt
+    lock.seek(0); msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+
+
+def drive():
+    return 'The disk' if mac.MLX else f'Drive {HOME.anchor[:2]}'
+
+
+def run(parts, emit):
     from download import DownloadError, Offline, fetch_all
     try:
         HOME.mkdir(parents=True, exist_ok=True)
         lock = open(HOME / 'setup.lock', 'a+')
     except OSError as error:
-        raise SetupError(f'Windows does not allow writing to {HOME}. Check that the drive is there and that no security program blocks Foxribe. ({error.strerror})') from None
+        raise SetupError(f'{mac.SYSTEM} does not allow writing to {HOME}. Check that the drive is there and that no security program blocks Foxribe. ({error.strerror})') from None
     try:
-        lock.seek(0); msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        only_one(lock)
     except OSError:
         raise SetupError('Another download is already running. Close other Foxribe windows, then press Try again.') from None
     for part in parts:
         todo = tasks(part); total = sum(f['size'] for _, files, _ in todo for f in files); before = 0
         need, free = room(todo), shutil.disk_usage(HOME).free
         if free < need:
-            raise SetupError(f'Not enough space on drive {HOME.anchor[:2]} {need / 1e9:.1f} GB is needed and {free / 1e9:.1f} GB is free. Free up {(need - free) / 1e9:.1f} GB, then press Try again.')
+            raise SetupError(f'Not enough space on {"the disk." if mac.MLX else "drive " + HOME.anchor[:2]} {need / 1e9:.1f} GB is needed and {free / 1e9:.1f} GB is free. Free up {(need - free) / 1e9:.1f} GB, then press Try again.')
         for label, files, folder in todo:
             size = sum(f['size'] for f in files); last = [0.0]
 
@@ -205,10 +224,10 @@ def run(parts, emit):
             except DownloadError as error:
                 raise SetupError(str(error)) from None
             except PermissionError as error:
-                raise SetupError(f'Windows did not allow writing to {HOME}. An antivirus may be blocking it: allow Foxribe there, then press Try again. ({error.strerror})') from None
+                raise SetupError(f'{mac.SYSTEM} did not allow writing to {HOME}. {"A security program" if mac.MLX else "An antivirus"} may be blocking it: allow Foxribe there, then press Try again. ({error.strerror})') from None
             except OSError as error:
                 full = shutil.disk_usage(HOME).free < 2e8
-                raise SetupError(f'Drive {HOME.anchor[:2]} is full. Free up some space, then press Try again.' if full else f'The download could not be saved: {error.strerror or error}. Check the drive, then press Try again.') from None
+                raise SetupError(f'{drive()} is full. Free up some space, then press Try again.' if full else f'The download could not be saved: {error.strerror or error}. Check the drive, then press Try again.') from None
         if not ready(part):
             raise SetupError('The download finished but some files are missing. Press Try again.')
         emit(stage='setup', part=part, ready=True)

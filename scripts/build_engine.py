@@ -9,11 +9,11 @@ import PyInstaller.__main__ as builder
 ROOT = Path(__file__).resolve().parent.parent
 E = ROOT / 'engine'
 COLLECT = ['faster_whisper', 'ctranslate2', 'av', 'tokenizers', 'huggingface_hub', 'onnxruntime', 'sherpa_onnx', 'nvidia.cublas', 'nvidia.cudnn']
-OWN = ['audio', 'decide', 'download', 'gpu', 'merge', 'packs', 'preview', 'speakers', 'timing', 'trim', 'whisper_asr', 'worker']
+OWN = ['audio', 'decide', 'download', 'gpu', 'mac', 'merge', 'packs', 'preview', 'speakers', 'timing', 'trim', 'whisper_asr', 'worker']
 builder.run(['--noconfirm', '--clean', '--onedir', '--console', '--name', 'whale-engine', '--log-level', 'WARN', '--paths', str(E),
              '--distpath', str(E / 'dist'), '--workpath', str(ROOT / 'build/pyinstaller'), '--specpath', str(ROOT / 'build/pyinstaller'),
              *[a for c in COLLECT for a in ('--collect-all', c)], *[a for m in OWN for a in ('--hidden-import', m)],
-             *[a for m in ('torch', 'transformers', 'qwen_asr_local', 'tkinter') for a in ('--exclude-module', m)], str(E / 'transcribe.py')])
+             *[a for m in ('torch', 'transformers', 'qwen_asr_local', 'mlx', 'mlx_audio', 'qwen_mlx', 'whisper_mlx', 'tkinter') for a in ('--exclude-module', m)], str(E / 'transcribe.py')])
 # FFmpeg without the GPL parts, and the licence texts.
 from leave_out_gpl import leave_out
 from collect_licences import collect

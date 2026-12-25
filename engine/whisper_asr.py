@@ -14,6 +14,9 @@ class Whisper:
         from faster_whisper import WhisperModel
         self.beam, self.device, self.name, self.stamps = beam, device, name, stamps
         import packs
+        if device == 'mlx':
+            from whisper_mlx import MlxWhisperModel
+            self.model = MlxWhisperModel(packs.model_path(name) or name); return
         self.model = WhisperModel(packs.model_path(name) or name, device=device, compute_type=compute_type or ('float16' if device == 'cuda' else 'int8'))
 
     def close(self):

@@ -14,6 +14,7 @@ if str(HERE) not in sys.path:
 for stream in (sys.stdin, sys.stdout, sys.stderr):
     if stream:
         stream.reconfigure(encoding='utf-8', errors='replace' if stream is sys.stderr else 'strict')
+import mac
 import packs
 os.environ['USE_HUB_KERNELS'] = 'NO'            # never fetch model code from the internet
 os.environ.setdefault('HF_HUB_DISABLE_PROGRESS_BARS', '1')
@@ -30,7 +31,7 @@ QWEN = {'zh': 'Chinese', 'en': 'English', 'yue': 'Cantonese', 'ar': 'Arabic', 'd
         'fi': 'Finnish', 'pl': 'Polish', 'cs': 'Czech', 'tl': 'Filipino', 'fa': 'Persian', 'el': 'Greek', 'hu': 'Hungarian',
         'mk': 'Macedonian', 'ro': 'Romanian'}   # Urdu is not supported by Qwen3-ASR: Whisper handles it alone.
 MAIN = {'en': 'whisper'}   # who writes the text; the other model checks it. Elsewhere Qwen writes: Whisper left out much more Hindi.
-NOT_YET = 'The second model was not ready on this PC yet, so this transcript was not double-checked.'
+NOT_YET = f'The second model was not ready on this {mac.PC} yet, so this transcript was not double-checked.'
 NO_CARD = 'This PC has no NVIDIA card with enough memory for the second model, so this transcript was not double-checked.'
 ALIGNER = {'zh', 'en', 'yue', 'fr', 'de', 'it', 'ja', 'ko', 'pt', 'ru', 'es'}
 
@@ -102,21 +103,24 @@ def make_player(args, sound=None):
 NO_SECOND = 'The second model could not run, so this transcript was not double-checked. Most often the graphics card was full: close games and video programs, then transcribe again.'
 
 
+NO_SECOND_MAC = 'The second model could not run, so this transcript was not double-checked. Most often the memory was full: close other programs, then transcribe again.'
+
+
 def no_second_here(device):
     """No card, or one that is too small: the app does not download the second model there."""
-    return device == 'cpu' or 0 < packs.card_memory() < 5.5e9
+    return not mac.MLX and (device == 'cpu' or 0 < packs.card_memory() < 5.5e9)
 
 
 def explain(error):
     """What went wrong, with what to do next."""
     text = str(error) or error.__class__.__name__
     if getattr(error, 'errno', None) == 28 or 'No space left' in text or 'not enough space' in text.lower():
-        return 'The drive is full. Free up a few GB on drive C:, then try again.'
+        return f'The drive is full. Free up a few GB{"" if mac.MLX else " on drive C:"}, then try again.'
     if isinstance(error, MemoryError) or 'Unable to allocate' in text or 'bad allocation' in text or 'paging file' in text:
-        return 'This PC ran out of memory. Close other programs, or split the recording into parts, then try again.'
+        return f'This {mac.PC} ran out of memory. Close other programs, or split the recording into parts, then try again.'
     if isinstance(error, ValueError):
         return text
-    return f'{text.rstrip(".")}. Try again. If it keeps happening, restart the PC or choose Fast.'
+    return f'{text.rstrip(".")}. Try again. If it keeps happening, restart the {mac.PC} or choose Fast.'
 
 
 def transcribe(args, cfg):
@@ -166,6 +170,8 @@ def run_models(args, cfg, sound, chunks):
     model = args.whisper or cfg['whisper']
     marks_only = getattr(args, 'marks_only', False)
     check = cfg['check'] and args.device != 'cpu' and args.main != 'none' and args.language in ('auto', *QWEN)
+    if check and mac.one_model_only():
+        check, warning = False, mac.one_model_message()
     if check and not packs.ready('second'):
         check, warning = False, NOT_YET
     with tempfile.TemporaryDirectory(prefix='whale-', ignore_cleanup_errors=True) as temp:
@@ -181,7 +187,7 @@ def run_models(args, cfg, sound, chunks):
             language, device = first['language'], first['device']
             per_chunk, engines = [c['words'] for c in first['chunks']], [model]
             main = args.main if args.main in ('whisper', 'qwen') else MAIN.get(language, 'qwen')
-            if check and device == 'cuda' and language in QWEN:
+            if check and device in ('cuda', 'mlx') and language in QWEN:
                 try:
                     whisper.ask('park')
                     second = qwen.ask('second_listen', 'second', 'Second listen', language_name=QWEN[language], align=language in ALIGNER,
@@ -204,7 +210,7 @@ def run_models(args, cfg, sound, chunks):
                                                                     scores=None if args.raw or marks_only else scores), ensure_ascii=False), encoding='utf-8')
                 except Exception as error:
                     print(f'Second model skipped: {error}', file=sys.stderr)
-                    warning = NO_SECOND
+                    warning = NO_SECOND_MAC if mac.MLX else NO_SECOND
         finally:
             for s in stages:
                 s.close()
@@ -227,6 +233,8 @@ def run_several(args, cfg, sound, chunks):
     model = args.whisper or cfg['whisper']
     engines = [model]
     check = cfg['check'] and args.device != 'cpu' and args.language in ('auto', *QWEN)
+    if check and mac.one_model_only():
+        check, warning = False, mac.one_model_message()
     if check and not packs.ready('second'):
         check, warning = False, NOT_YET
     with tempfile.TemporaryDirectory(prefix='whale-', ignore_cleanup_errors=True) as temp:
@@ -241,14 +249,14 @@ def run_several(args, cfg, sound, chunks):
             r = whisper.ask('long_listen', 'listen', 'First listen' if check else 'Listening')
             whisper.close()
             words, language = r['words'], r['language']
-            if check and r['device'] == 'cuda' and language in QWEN:
+            if check and r['device'] in ('cuda', 'mlx') and language in QWEN:
                 try:
                     second = qwen.ask('second_listen', 'second', 'Second listen', language_name=QWEN[language], align=False,
                                       whisper=[{'words': []} for _ in chunks], main='whisper', marks_only=True)
                     heard = [s['words'] for s in second]; engines.append('Qwen3-ASR-1.7B')
                 except Exception as error:
                     print(f'Second model skipped: {error}', file=sys.stderr)
-                    warning = NO_SECOND
+                    warning = NO_SECOND_MAC if mac.MLX else NO_SECOND
         finally:
             for s in stages:
                 s.close()
@@ -271,7 +279,7 @@ def time_edits(args):
     with tempfile.TemporaryDirectory(prefix='whale-', ignore_cleanup_errors=True) as temp:
         folder = Path(temp); np.save(folder / 'audio.npy', sound)
         job = dict(chunks=[], duration=len(sound) / A.SR, language=args.language, names='', device=args.device)
-        ways = [('qwen', dict(job, language_name=QWEN.get(args.language)))] if args.device != 'cpu' and args.language in ALIGNER and args.language in QWEN and packs.ready('second') else []
+        ways = [('qwen', dict(job, language_name=QWEN.get(args.language)))] if args.device != 'cpu' and args.language in ALIGNER and args.language in QWEN and packs.ready('second') and not mac.one_model_only() else []
         ways.append(('whisper', dict(job, model=next((m for m in ('large-v3', 'large-v3-turbo') if packs.ready(m)), 'large-v3'))))
         for n, (stage, job) in enumerate(ways):
             worker = Stage(folder, stage, job)
@@ -349,6 +357,9 @@ def main():
         return worker.main(*args.worker)
     if args.check:
         import faster_whisper
+        if mac.MLX:
+            import whisper_mlx, qwen_mlx
+            print(whisper_mlx.check())
         emit(stage='check', message='Bundled transcription dependencies loaded.'); return 0
     if args.setup_status:
         emit(stage='done', **packs.status()); return 0

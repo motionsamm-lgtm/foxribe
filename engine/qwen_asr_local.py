@@ -37,10 +37,20 @@ class Sureness:
 
 class Qwen:
     def __init__(self, job, audio=None, emit=None):
+        self.job, self.audio, self.emit, self.batch = job, audio, emit, 4
+        self.prepare()
+
+    # The Mac has its own version of everything that touches the model: qwen_mlx.py.
+    def prepare(self):
         import torch
-        self.torch, self.job, self.audio, self.emit = torch, job, audio, emit
-        self.dtype = torch.bfloat16       # the precision the weights are published in
-        self.batch = 4
+        self.torch, self.dtype = torch, torch.bfloat16       # the precision the weights are published in
+
+    def set_batch(self):
+        free = self.torch.cuda.mem_get_info()[0] / 2**30
+        self.batch = 6 if free > 2.5 else 2 if free > 1.2 else 1
+
+    def peak(self):
+        return round(self.torch.cuda.max_memory_reserved() / 2**20)
 
     # ---- speech to text -------------------------------------------------------------------------
     def load_asr(self):
@@ -151,8 +161,7 @@ class Qwen:
         job = self.job = {**self.job, **command}
         chunks, clips = job['chunks'], self.clips()
         self.load_asr()
-        free = self.torch.cuda.mem_get_info()[0] / 2**30
-        self.batch = 6 if free > 2.5 else 2 if free > 1.2 else 1
+        self.set_batch()
         heard = []
         while len(heard) < len(clips):
             heard += self.listen(clips[len(heard):len(heard) + self.batch])
@@ -224,4 +233,4 @@ class Qwen:
                         times(n)
                     self.unload(); self.load_asr(); self.listen_again(final)
         self.unload()
-        return dict(words=final, rescued=rescued, peak_mb=round(self.torch.cuda.max_memory_reserved() / 2**20))
+        return dict(words=final, rescued=rescued, peak_mb=self.peak())

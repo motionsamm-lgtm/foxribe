@@ -1,6 +1,7 @@
 """Decoding, level repair, speech detection and safe chunking."""
 from dataclasses import dataclass, field
 import numpy as np
+from mac import PC, SYSTEM
 
 SR = 16000
 FRAME = 512  # Silero window, 32 ms
@@ -26,9 +27,9 @@ def load(path):
     except FileNotFoundError:
         raise ValueError('The file was moved or deleted. Add it again from where it is now.') from None
     except PermissionError:
-        raise ValueError('Windows does not allow opening this file. Close the program that is using it, or copy the file to another folder.') from None
+        raise ValueError(f'{SYSTEM} does not allow opening this file. Close the program that is using it, or copy the file to another folder.') from None
     except MemoryError:
-        raise ValueError('This recording is too long for the memory of this PC. Close other programs, or split the recording into parts.') from None
+        raise ValueError(f'This recording is too long for the memory of this {PC}. Close other programs, or split the recording into parts.') from None
     except (OSError, ValueError) as error:
         raise ValueError(f'This file could not be read. It may be damaged or still copying. Check that it plays in a video player, then try again. ({error.__class__.__name__})') from None
     if not len(audio):

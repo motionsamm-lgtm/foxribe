@@ -1,0 +1,62 @@
+name: Build Foxribe for Mac
+
+# Macs with an Apple chip only. A push to mac-beta builds and tests. A tag like mac-v0.4.0-beta.1 also publishes a pre-release.
+# Windows has its own workflow and its own tags (v0.3.1); nothing here touches them.
+on:
+  workflow_dispatch:
+  push:
+    branches: [mac-beta]
+    tags:
+      - 'mac-v[0-9]+.[0-9]+.[0-9]+-beta.[0-9]+'
+
+permissions:
+  contents: read
+
+jobs:
+  engine:
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-15, macos-26, macos-14]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 100
+    steps:
+      - name: What this Mac is
+        run: |
+          sw_vers; uname -m; sysctl -n machdep.cpu.brand_string hw.memsize; df -h / | tail -1
+          test "$(uname -m)" = arm64
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build the engine
+        run: |
+          python -m pip install -q --upgrade pip
+          python -m pip install -q -r engine/requirements-mac.txt -c engine/constraints.txt pyinstaller==6.22.3
+          python scripts/build_engine_mac.py
+      - name: Shared tests
+        run: |
+          python bench/test_packs.py
+          python bench/test_text.py engine/dist/whale-engine/whale-engine
+      - name: Make the recordings
+        run: python bench/made_up.py clips "$RUNNER_TEMP/made-up"
+      - name: Download the models, stop halfway, continue
+        run: python bench/made_up.py download "$RUNNER_TEMP/home" engine/dist/whale-engine/whale-engine large-v3-turbo large-v3 second
+      - name: Transcribe with both models
+        env:
+          WHALE_MEMORY: '16e9'          # this Mac has less; the models take turns, so it can still show the full check
+        run: WHALE_HOME="$RUNNER_TEMP/home" python bench/made_up.py run "$RUNNER_TEMP/made-up" mac engine/dist/whale-engine/whale-engine
+      - name: Transcribe as an 8 GB Mac
+        if: ${{ !cancelled() }}
+        env:
+          WHALE_MEMORY: '8.5e9'
+        run: WHALE_HOME="$RUNNER_TEMP/home" python bench/made_up.py run "$RUNNER_TEMP/made-up" mac8 engine/dist/whale-engine/whale-engine
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: made-up-${{ matrix.system }}
+          path: |
+            ${{ runner.temp }}/made-up
+            !${{ runner.temp }}/made-up/*/speaker-models
+          retention-days: 3
