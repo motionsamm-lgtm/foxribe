@@ -3,8 +3,8 @@
   "version": "0.3.1",
   "description": "Teaches Claude to transcribe, check, search and trim recordings with the Foxribe app for Windows.",
   "author": { "name": "motionsamm-lgtm" },
-  "homepage": "https://github.com/motionsamm-lgtm/whale-local-transcriber",
-  "repository": "https://github.com/motionsamm-lgtm/whale-local-transcriber",
+  "homepage": "https://github.com/motionsamm-lgtm/foxribe",
+  "repository": "https://github.com/motionsamm-lgtm/foxribe",
   "license": "MIT",
   "keywords": ["transcription", "subtitles", "premiere", "local"]
 }

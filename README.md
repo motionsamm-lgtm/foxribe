@@ -1,6 +1,6 @@
 <h1 align="center"><img src="docs/images/banner.png" alt="Foxribe: fast, accurate transcription on your own PC" width="800"></h1>
 <p align="center">Transcription for Windows that stays on your PC.<br>It listens twice, marks the words it is not sure of, and can cut the retakes out of a recording.</p>
-<p align="center"><a href="https://github.com/motionsamm-lgtm/whale-local-transcriber/releases/latest"><b>Download for Windows</b></a> · <a href="CHANGELOG.md">What's new</a> · <a href="https://github.com/motionsamm-lgtm/whale-local-transcriber/issues/new/choose">Report a problem</a></p>
+<p align="center"><a href="https://github.com/motionsamm-lgtm/foxribe/releases/latest"><b>Download for Windows</b></a> · <a href="CHANGELOG.md">What's new</a> · <a href="https://github.com/motionsamm-lgtm/foxribe/issues/new/choose">Report a problem</a></p>
 
 ![A transcript with the doubtful words underlined](docs/images/transcript.png)
 
@@ -13,7 +13,7 @@
 
 ## Install
 
-1. Download `Foxribe-Setup-…-x64.exe` from the [latest release](https://github.com/motionsamm-lgtm/whale-local-transcriber/releases/latest) and open it.
+1. Download `Foxribe-Setup-…-x64.exe` from the [latest release](https://github.com/motionsamm-lgtm/foxribe/releases/latest) and open it.
 2. Windows says **"Windows protected your PC"**, unknown publisher. That is because the installer is not signed; a certificate costs money every year. Choose **More info**, then **Run anyway**. You can [check the file](#is-the-installer-safe) first.
 3. Open Foxribe and press **Download**. Drop a recording in. It starts as soon as the first model is there, and the second one comes while you work.
 
@@ -58,7 +58,7 @@ Tick what should go and press **Play the trimmed version** to hear the result. T
 2. Start a new Claude Code session, or quit the Claude app completely and open it again.
 3. For Claude Code there is also a plugin that teaches it how to work with Foxribe:
    ```
-   /plugin install foxribe --marketplace motionsamm-lgtm/whale-local-transcriber
+   /plugin install foxribe --marketplace motionsamm-lgtm/foxribe
    ```
 
 Then ask, for example:
