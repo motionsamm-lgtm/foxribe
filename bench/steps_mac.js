@@ -24,7 +24,7 @@ module.exports = async ({ js, until, shot, wait, restart }) => {
   const id = await js('return api.listTranscripts().then(l => l.find(t => t.name === "retakes.wav").id)');
   const text = await call('read_transcript', { id }); assert.match(text, /mistake/i); assert.match(text, /weeks/i); console.log('ok  transcribed from Claude:', text.split('\n').slice(-2).join(' / ').slice(0, 300));
   await js(`return openTranscript('${id}').then(() => 1)`); await wait(1500); await shot('mac-3-transcript');
-  // A build Mac has no speaker, and then sound never starts. Without an output device the player still has to read and play the file.
+  // Wait until the file is loaded: a busy build Mac can be slow. Without any output device the player still has to read and play it.
   const sound = await js(`const a = $('audio'); for (let i = 0; i < 50 && a.readyState < 3; i++) await new Promise(r => setTimeout(r, 100));
     const speakers = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput').length; if (!speakers) await a.setSinkId({ type: 'none' });
     $('play').click(); await new Promise(r => setTimeout(r, 2500)); const now = a.currentTime; $('play').click(); player.seek(5); await new Promise(r => setTimeout(r, 500));
