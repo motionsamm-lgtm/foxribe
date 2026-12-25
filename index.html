@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foxribe: transcription on your own computer</title>
+<meta name="description" content="Free transcription that runs on your own computer. Two speech models listen, unsure words get marked, and retakes can be cut for Premiere Pro.">
+<meta property="og:title" content="Foxribe">
+<meta property="og:description" content="Free transcription that runs on your own computer.">
+<meta property="og:image" content="https://motionsamm-lgtm.github.io/foxribe/img/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" sizes="32x32" href="img/favicon-32.png">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<style>
+@font-face{font-family:Instrument;src:url(img/instrument-sans.woff2) format("woff2");font-weight:400 700;font-display:swap}
+:root{--night:#17141C;--deep:#0F0D13;--panel:#221E29;--line:#393342;--fox:#FF8A3D;--cream:#FFF1DC;--dim:#B9AEB9;--ink:#1D1612;--brown:#6B4A37}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;font:400 18px/1.55 Instrument,system-ui,sans-serif;background:var(--night);color:var(--cream)}
+.w{max-width:1160px;margin:0 auto;padding:0 24px}
+h1,h2,h3,p{margin:0}
+h1,h2{font-weight:700;letter-spacing:-.035em;line-height:1.02;text-wrap:balance}
+h1{font-size:clamp(52px,8.4vw,108px)}
+h2{font-size:clamp(36px,5vw,62px)}
+h3{font-size:21px;line-height:1.25;letter-spacing:-.01em}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--fox);outline-offset:4px;border-radius:8px}
+nav{display:flex;align-items:center;justify-content:space-between;padding:22px 0}
+.brand{display:flex;align-items:center;gap:12px;font-weight:700;font-size:21px;text-decoration:none}
+.brand img{width:40px;height:40px;border-radius:10px;background:var(--deep)}
+.links{display:flex;gap:26px;font-size:16px}
+.links a{text-decoration:none;color:var(--dim)} .links a:hover{color:var(--cream)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;min-height:54px;padding:0 26px;border-radius:14px;background:var(--fox);color:var(--ink);font-weight:700;font-size:18px;text-decoration:none;transition:transform .16s ease,background .16s ease}
+.btn:hover{transform:translateY(-2px);background:#FF9D5C} .btn:active{transform:translateY(1px)}
+.btn.ghost{background:none;color:var(--cream);box-shadow:inset 0 0 0 1.5px var(--line)} .btn.ghost:hover{box-shadow:inset 0 0 0 1.5px var(--fox)}
+.hero{display:grid;grid-template-columns:1.08fr .92fr;gap:40px;align-items:center;padding:36px 0 96px}
+.hero p{font-size:21px;color:var(--dim);max-width:30em;margin:26px 0 34px}
+.cta{display:flex;flex-wrap:wrap;gap:12px}
+.small{font-size:16px!important;margin:18px 0 0!important}
+.stage{position:relative}
+.fox{display:block;width:100%;max-width:470px;margin:0 auto}
+.b{fill:var(--fox);transform-box:fill-box;transform-origin:50% 50%;animation:hear 1.5s cubic-bezier(.3,1.25,.45,1) var(--d) both,idle 7s ease-in-out calc(2.6s + var(--d)) infinite}
+.dot{fill:var(--cream);animation:pop .5s cubic-bezier(.2,1.6,.4,1) 1.35s both}
+@keyframes hear{0%{transform:scaleY(.1)}22%{transform:scaleY(1.12)}42%{transform:scaleY(.35)}66%{transform:scaleY(1.08)}100%{transform:none}}
+@keyframes idle{0%,82%,100%{transform:none}87%{transform:scaleY(.72)}93%{transform:scaleY(1.05)}}
+@keyframes pop{from{opacity:0}}
+.line{max-width:470px;margin:26px auto 0;background:var(--deep);border-radius:16px;padding:20px 22px;font-size:20px;line-height:1.6}
+.line small{display:block;font-size:15px;color:var(--dim);margin-top:4px;min-height:24px}
+.q{display:inline-block;border-bottom:3px dotted var(--fox);transition:border-color .3s ease,color .3s ease}
+.q.ok{border-color:transparent;color:var(--fox)}
+section{padding:104px 0}
+.lead{font-size:20px;max-width:34em;margin-top:20px}
+.cream{background:var(--cream);color:var(--ink)} .cream .lead{color:var(--brown)}
+.shot{display:block;width:100%;height:auto;border-radius:18px;margin-top:48px;box-shadow:0 30px 60px -24px rgba(29,22,18,.55)}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:32px;margin-top:52px}
+.facts p{font-size:17px;color:var(--brown);margin-top:8px}
+.orange{background:var(--fox);color:var(--ink)}
+.tl{display:flex;gap:6px;margin-top:52px;height:150px;overflow:hidden}
+.clip{flex:var(--n) 1 0;min-width:0;display:flex;flex-direction:column;justify-content:space-between;background:var(--night);color:var(--cream);border-radius:12px;padding:14px 12px 10px;overflow:hidden;transition:flex-grow .7s cubic-bezier(.6,0,.2,1),opacity .4s ease,padding .7s ease,margin .7s ease}
+.clip span{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wf{display:flex;gap:3px;align-items:center;height:78px} .wf i{flex:1 1 0;min-width:1px;background:var(--fox);border-radius:3px}
+.clip.cut{background:#C95B17;color:var(--ink)} .clip.cut .wf i{background:var(--ink);opacity:.45} .clip.cut span{text-decoration:line-through}
+.tl.done .cut{flex-grow:0;opacity:0;padding-left:0;padding-right:0;margin-right:-6px}
+.tlbar{display:flex;flex-wrap:wrap;align-items:center;gap:18px;margin-top:22px}
+.tlbar button{font:700 17px Instrument,system-ui,sans-serif;min-height:48px;padding:0 20px;border:0;border-radius:12px;background:var(--night);color:var(--cream);cursor:pointer}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:64px;align-items:center}
+.split .shot{margin-top:0}
+.asks{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.asks li{background:var(--panel);border-radius:18px 18px 18px 5px;padding:16px 20px;font-size:19px;width:fit-content}
+.asks li:nth-child(even){margin-left:34px}
+.night .lead,.night .facts p{color:var(--dim)}
+.nums{width:100%;border-collapse:collapse;margin-top:44px;font-size:19px}
+.nums td{padding:22px 0;border-top:1.5px solid #E5CFB2;vertical-align:baseline} .nums td:last-child{text-align:right;font-weight:700;font-size:clamp(28px,4vw,46px);letter-spacing:-.03em;white-space:nowrap;padding-left:20px}
+.dls{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-top:48px}
+.dl{background:var(--panel);border-radius:22px;padding:34px;display:flex;flex-direction:column;gap:14px;align-items:flex-start}
+.dl.on{background:var(--fox);color:var(--ink)} .dl.on .btn{background:var(--ink);color:var(--cream)}
+.dl h3{font-size:34px;letter-spacing:-.03em} .dl ul{margin:0 0 10px;padding-left:20px;flex:1}
+.dl .off{background:none;color:var(--dim);box-shadow:inset 0 0 0 1.5px var(--line);cursor:default} .dl .off:hover{transform:none;background:none}
+ol.steps{margin:44px 0 0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px;counter-reset:s}
+.steps li{counter-increment:s} .steps li::before{content:counter(s);display:block;font-weight:700;font-size:44px;line-height:1;color:var(--fox);margin-bottom:12px} .steps p{font-size:17px;color:var(--dim);margin-top:8px}
+details{border-top:1.5px solid #E5CFB2;padding:20px 0} summary{cursor:pointer;font-weight:700;font-size:20px} details p{margin-top:10px;color:var(--brown);max-width:42em}
+footer{padding:52px 0;color:var(--dim);font-size:16px} footer .w{display:flex;flex-wrap:wrap;gap:20px;justify-content:space-between;align-items:center}
+@media(max-width:900px){.hero,.split,.dls,ol.steps{grid-template-columns:minmax(0,1fr)}.facts{grid-template-columns:repeat(2,minmax(0,1fr))}section{padding:72px 0}.fox{max-width:320px}.hero{padding-bottom:64px}.links a:not(:last-child){display:none}.tl{height:120px;gap:4px}.tl .wf{height:56px}.clip{padding:10px 7px 8px}.clip span{font-size:14px}}
+@media(max-width:480px){.dl{padding:28px 24px}.btn{padding:0 20px;white-space:nowrap}.wf{gap:1px}}
+@media(max-width:374px){.dl{padding:26px 18px}.dl .btn{font-size:16px;padding:0 14px}.nums{font-size:17px}.nums td:last-child{font-size:21px;padding-left:12px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="w">
+<nav>
+<a class="brand" href="#"><img src="img/app-icon-small.svg" alt="">Foxribe</a>
+<div class="links"><a href="#trim">Trim</a><a href="#claude">Claude</a><a href="#questions">Questions</a><a href="https://github.com/motionsamm-lgtm/foxribe">GitHub</a></div>
+</nav>
+<header class="hero">
+<div>
+<h1>It listens twice.</h1>
+<p>Foxribe turns recordings into text on your own computer. Two speech models listen, and where they disagree, the word gets marked for you to check.</p>
+<div class="cta"><a class="btn" href="#download"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12M6 11l6 6 6-6M5 21h14"/></svg>Download free</a><a class="btn ghost" href="#see">See it work</a></div>
+<p class="small">No account and no upload. Your audio stays with you.</p>
+</div>
+<div class="stage"><svg class="fox" viewBox="110 120 804 760" role="img" aria-label="The Foxribe fox, made of sound bars"><rect class="b" style="--d:350ms" x="139" y="262" width="46" height="278" rx="23"/><rect class="b" style="--d:280ms" x="209" y="150" width="46" height="456" rx="23"/><rect class="b" style="--d:210ms" x="279" y="236" width="46" height="420" rx="23"/><rect class="b" style="--d:140ms" x="349" y="350" width="46" height="166" rx="23"/><circle class="dot" cx="372" cy="563" r="23"/><rect class="b" style="--d:140ms" x="349" y="610" width="46" height="102" rx="23"/><rect class="b" style="--d:70ms" x="419" y="424" width="46" height="352" rx="23"/><rect class="b" style="--d:0ms" x="489" y="452" width="46" height="318" rx="23"/><rect class="b" style="--d:70ms" x="559" y="424" width="46" height="352" rx="23"/><rect class="b" style="--d:140ms" x="629" y="350" width="46" height="166" rx="23"/><circle class="dot" cx="652" cy="563" r="23"/><rect class="b" style="--d:140ms" x="629" y="610" width="46" height="102" rx="23"/><rect class="b" style="--d:210ms" x="699" y="236" width="46" height="420" rx="23"/><rect class="b" style="--d:280ms" x="769" y="150" width="46" height="456" rx="23"/><rect class="b" style="--d:350ms" x="839" y="262" width="46" height="278" rx="23"/><circle class="dot" cx="512" cy="822" r="29"/></svg>
+<div class="line" aria-hidden="true">Leave it in the sun for <span class="q" id="q">about sick</span> hours a day.<small id="qs">The models disagree here</small></div>
+</div>
+</header>
+</div>
+
+<section class="cream" id="see"><div class="w">
+<h2>It shows you where it's unsure.</h2>
+<p class="lead">Unsure words are underlined. Press one key to hear the spot, and another to settle it. In our tests with real recordings, about a third of the mistakes were marked, so still read it through when it has to be perfect.</p>
+<img class="shot" src="img/transcript.png" width="1240" height="820" alt="Foxribe showing a transcript with underlined words and a small box asking whether to keep or remove a word">
+<div class="facts">
+<div><h3>Edit it like text</h3><p>Click a word to hear it. Edits save themselves, and the original stays.</p></div>
+<div><h3>Every word has a time</h3><p>Export plain text, SRT subtitles, or JSON with word times.</p></div>
+<div><h3>One voice or several</h3><p>Pick the one that fits. Speaker labels are optional.</p></div>
+<div><h3>Your names, spelled right</h3><p>Save a list of clients and brands to help with tricky names.</p></div>
+</div>
+</div></section>
+
+<section class="orange" id="trim"><div class="w">
+<h2>Cut the retakes before you open Premiere.</h2>
+<p class="lead">Foxribe finds retakes, false starts, fillers and long pauses. You choose what goes. Your recording is never changed.</p>
+<div class="tl" id="tl" aria-hidden="true"><div class="clip keep" style="--n:16"><div class="wf"><i style="height:59%"></i><i style="height:37%"></i><i style="height:68%"></i><i style="height:24%"></i><i style="height:27%"></i><i style="height:86%"></i><i style="height:30%"></i><i style="height:64%"></i><i style="height:92%"></i><i style="height:25%"></i><i style="height:82%"></i><i style="height:45%"></i><i style="height:22%"></i><i style="height:29%"></i><i style="height:73%"></i><i style="height:71%"></i></div><span>Welcome back</span></div><div class="clip cut" style="--n:4"><div class="wf"><i style="height:26%"></i><i style="height:48%"></i><i style="height:29%"></i><i style="height:88%"></i></div><span>Um</span></div><div class="clip cut" style="--n:11"><div class="wf"><i style="height:72%"></i><i style="height:25%"></i><i style="height:90%"></i><i style="height:33%"></i><i style="height:46%"></i><i style="height:92%"></i><i style="height:25%"></i><i style="height:91%"></i><i style="height:92%"></i><i style="height:68%"></i><i style="height:24%"></i></div><span>Today we are, today</span></div><div class="clip keep" style="--n:20"><div class="wf"><i style="height:46%"></i><i style="height:23%"></i><i style="height:89%"></i><i style="height:35%"></i><i style="height:55%"></i><i style="height:71%"></i><i style="height:36%"></i><i style="height:87%"></i><i style="height:33%"></i><i style="height:91%"></i><i style="height:57%"></i><i style="height:89%"></i><i style="height:41%"></i><i style="height:31%"></i><i style="height:92%"></i><i style="height:91%"></i><i style="height:42%"></i><i style="height:65%"></i><i style="height:30%"></i><i style="height:88%"></i></div><span>Today we are planting tomatoes</span></div><div class="clip cut" style="--n:9"><div class="wf"><i style="height:26%"></i><i style="height:90%"></i><i style="height:25%"></i><i style="height:44%"></i><i style="height:81%"></i><i style="height:86%"></i><i style="height:72%"></i><i style="height:58%"></i><i style="height:77%"></i></div><span>4.1 s pause</span></div><div class="clip keep" style="--n:15"><div class="wf"><i style="height:92%"></i><i style="height:76%"></i><i style="height:64%"></i><i style="height:56%"></i><i style="height:49%"></i><i style="height:41%"></i><i style="height:49%"></i><i style="height:28%"></i><i style="height:91%"></i><i style="height:56%"></i><i style="height:85%"></i><i style="height:81%"></i><i style="height:61%"></i><i style="height:75%"></i><i style="height:54%"></i></div><span>Water has to get out</span></div></div>
+<div class="tlbar"><button type="button" id="tlb">Make the cuts</button><span>The Premiere export is a beta, so watch the result once.</span></div>
+<img class="shot" src="img/trim.png" width="1240" height="820" loading="lazy" alt="The Trim screen listing retakes, pauses and fillers with checkboxes">
+</div></section>
+
+<section class="night" id="claude"><div class="w split">
+<div><h2>Or just ask Claude.</h2><p class="lead">Connect Claude Code or the Claude desktop app in Settings, then ask in plain words. It's off until you turn it on. When you use it, Claude reads the transcript text. Your audio stays on your computer.</p></div>
+<ul class="asks"><li>Transcribe this interview, two people are talking.</li><li>Find where I talk about prices.</li><li>Find the retakes and show me the cut list.</li><li>Make subtitles for every video in this folder.</li></ul>
+</div></section>
+
+<section class="cream"><div class="w">
+<h2>How accurate is it?</h2>
+<p class="lead">These are our own test results, on an NVIDIA RTX 4060. Lower is better.</p>
+<table class="nums"><tbody>
+<tr><td>Clear English, where we know the exact words</td><td>0.4% wrong</td></tr>
+<tr><td>Real people talking to camera, compared with a paid service</td><td>about 2% differ</td></tr>
+<tr><td>Group conversations, compared with other transcripts</td><td>about 7% differ</td></tr>
+</tbody></table>
+</div></section>
+
+<section class="night" id="download"><div class="w">
+<h2>Get Foxribe</h2>
+<div class="dls">
+<div class="dl on"><h3>Windows</h3><ul><li>Windows 10 or 11, 64-bit</li><li>NVIDIA card with 6 GB or more for both models</li><li>Works without one, with a single model and more slowly</li><li>About 20 GB of free space for everything</li></ul><a class="btn" id="win" href="https://github.com/motionsamm-lgtm/foxribe/releases/latest"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12M6 11l6 6 6-6M5 21h14"/></svg>Download for Windows</a></div>
+<!-- MAC: replace this card's last line with the real download button when the Mac beta is out -->
+<div class="dl" id="mac"><h3>Mac</h3><ul><li>For Apple Silicon: M1 and newer</li><li>In the works, starting as a beta</li></ul><span class="btn off">Coming soon</span></div>
+</div>
+<ol class="steps">
+<li><h3>Install it</h3><p>Windows warns about an unknown publisher, because the app isn't signed. Choose More info, then Run anyway.</p></li>
+<li><h3>Download the models</h3><p>You can start after the first one (3.1 GB). The second comes while you work.</p></li>
+<li><h3>Drop in a recording</h3><p>Audio or video. After the downloads, it works without internet.</p></li>
+</ol>
+</div></section>
+
+<section class="cream" id="questions"><div class="w">
+<h2 style="margin-bottom:36px">Questions</h2>
+<details><summary>Is it really free?</summary><p>Yes. The code is open too, under the MIT licence.</p></details>
+<details><summary>Is the installer safe?</summary><p>GitHub builds it from the public code, and every release has a checksum you can compare. The Windows warning appears because a signing certificate costs money every year.</p></details>
+<details><summary>Which languages does it know?</summary><p>Both models listen in 28 languages. In others, such as Urdu, only one model listens, so expect more mistakes and fewer marks.</p></details>
+<details><summary>Does my recording go online?</summary><p>No. The app goes online to download its models and look for updates. If you connect Claude, the text it reads goes to Claude, but not the audio.</p></details>
+<details><summary>Was this called Whale Local?</summary><p>Yes, until version 0.3.0. It's the same app, and updating keeps your transcripts.</p></details>
+</div></section>
+
+<footer><div class="w"><a class="brand" href="#" style="color:var(--cream)"><img src="img/app-icon-small.svg" alt="">Foxribe</a><span><a href="https://github.com/motionsamm-lgtm/foxribe">Source on GitHub</a> · <a href="https://github.com/motionsamm-lgtm/foxribe/releases">All versions</a> · <a href="https://github.com/motionsamm-lgtm/foxribe/issues/new/choose">Report a problem</a></span></div></footer>
+<script>
+(function(){
+  var still=matchMedia('(prefers-reduced-motion: reduce)');
+  var q=document.getElementById('q'),s=document.getElementById('qs'),on=false;
+  function show(ok){on=ok;q.textContent=ok?'about six':'about sick';q.classList.toggle('ok',ok);s.textContent=ok?'You pick one, and it is settled':'The models disagree here'}
+  setInterval(function(){if(!still.matches)show(!on)},3200);
+  var tl=document.getElementById('tl'),b=document.getElementById('tlb');
+  b.addEventListener('click',function(){var d=tl.classList.toggle('done');b.textContent=d?'Put them back':'Make the cuts'});
+  // Point the button straight at the newest installer; without an answer it stays on the release page.
+  fetch('https://api.github.com/repos/motionsamm-lgtm/foxribe/releases/latest').then(function(r){return r.ok?r.json():null}).then(function(j){
+    var a=j&&(j.assets||[]).find(function(x){return /^Foxribe-Setup-.*-x64\.exe$/.test(x.name)});
+    if(a)document.getElementById('win').href=a.browser_download_url}).catch(function(){});
+})();
+</script>
+</body>
+</html>
