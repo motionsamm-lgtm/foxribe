@@ -197,7 +197,7 @@
   const pad = (n, size = 2) => String(n).padStart(size, '0');
   function clock(seconds, tenths = false) {
     const s = Math.max(0, seconds || 0), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60;
-    return (h ? h + ':' + pad(m) : m) + ':' + pad(Math.floor(s) % 60) + (tenths ? '.' + Math.floor(s * 10) % 10 : '');
+    return (h ? h + ':' + m : m) + ':' + pad(Math.floor(s) % 60) + (tenths ? '.' + Math.floor(s * 10) % 10 : '');
   }
   function stamp(seconds) {
     const ms = Math.max(0, Math.round(seconds * 1000));
