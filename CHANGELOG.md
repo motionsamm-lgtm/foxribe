@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0
+
+**New**
+- **For Mac too (beta):** Macs with an Apple chip, macOS 14 or newer. Windows and Mac now come out together.
+- **Folders.** Make, rename, sort and delete them. Move transcripts by dragging, with a right-click, or several at once. Deleting a folder never deletes transcripts. What Claude transcribes goes into its own folder.
+- **Report a bug**, in Help, in Settings and next to error messages. You see exactly what will be sent. Transcripts, file names and folders are left out.
+- **New menus** for language, names lists, speakers and speed. The language menu has a search box and shows which languages both models know.
+
+**Better**
+- Search shows which folder a transcript is in.
+- Claude can sort transcripts into folders. It still cannot delete anything.
+
 ## 0.3.1
 
 - **New name and logo:** Whale Local is now **Foxribe**. It is the same app. Your transcripts, models and settings stay where they are, and a Claude connection you made before keeps working.

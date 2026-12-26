@@ -76,6 +76,10 @@ section{padding:104px 0}
 .dl.on{background:var(--fox);color:var(--ink)} .dl.on .btn{background:var(--ink);color:var(--cream)}
 .dl h3{font-size:34px;letter-spacing:-.03em} .dl ul{margin:0 0 10px;padding-left:20px;flex:1}
 .dl .off{background:none;color:var(--dim);box-shadow:inset 0 0 0 1.5px var(--line);cursor:default} .dl .off:hover{transform:none;background:none}
+.new{display:inline-block;vertical-align:.32em;margin-left:6px;padding:3px 10px;border-radius:99px;background:var(--fox);color:var(--ink);font-size:14px;font-weight:700;letter-spacing:0;line-height:1.4}
+.fade{box-shadow:none;-webkit-mask-image:linear-gradient(90deg,#000 62%,transparent);mask-image:linear-gradient(90deg,#000 62%,transparent)}
+.first{align-self:stretch;border-top:1.5px solid var(--line);margin-top:12px;padding-top:20px;font-size:17px;color:var(--dim)} .first h4{margin:0 0 8px;font-size:17px;color:var(--cream)} .first ol{margin:0;padding-left:20px;display:grid;gap:6px}
+.dl.on .first,.dl.on .first h4{color:var(--ink)} .dl.on .first{border-color:rgba(29,22,18,.25)}
 ol.steps{margin:44px 0 0;padding:0;list-style:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:36px;counter-reset:s}
 .steps li{counter-increment:s} .steps li::before{content:counter(s);display:block;font-weight:700;font-size:44px;line-height:1;color:var(--fox);margin-bottom:12px} .steps p{font-size:17px;color:var(--dim);margin-top:8px}
 details{border-top:1.5px solid #E5CFB2;padding:20px 0} summary{cursor:pointer;font-weight:700;font-size:20px} details p{margin-top:10px;color:var(--brown);max-width:42em}
@@ -90,7 +94,7 @@ footer{padding:52px 0;color:var(--dim);font-size:16px} footer .w{display:flex;fl
 <div class="w">
 <nav>
 <a class="brand" href="#"><img src="img/app-icon-small.svg" alt="">Foxribe</a>
-<div class="links"><a href="#trim">Trim</a><a href="#claude">Claude</a><a href="#questions">Questions</a><a href="https://github.com/motionsamm-lgtm/foxribe">GitHub</a></div>
+<div class="links"><a href="#folders">Folders</a><a href="#trim">Trim</a><a href="#claude">Claude</a><a href="#questions">Questions</a><a href="https://github.com/motionsamm-lgtm/foxribe">GitHub</a></div>
 </nav>
 <header class="hero">
 <div>
@@ -115,6 +119,11 @@ footer{padding:52px 0;color:var(--dim);font-size:16px} footer .w{display:flex;fl
 <div><h3>One voice or several</h3><p>Pick the one that fits. Speaker labels are optional.</p></div>
 <div><h3>Your names, spelled right</h3><p>Save a list of clients and brands to help with tricky names.</p></div>
 </div>
+</div></section>
+
+<section class="night" id="folders"><div class="w split">
+<div><h2>A folder for every job.</h2><p class="lead">Drag transcripts into folders, or select several and move them together. New recordings go into the folder you have open, and what Claude transcribes gets its own. Search looks through all of them.</p></div>
+<img class="shot fade" src="img/folders.png" width="1240" height="1150" loading="lazy" alt="Folders in the Foxribe sidebar, with a menu that moves a transcript to another folder">
 </div></section>
 
 <section class="orange" id="trim"><div class="w">
@@ -143,12 +152,13 @@ footer{padding:52px 0;color:var(--dim);font-size:16px} footer .w{display:flex;fl
 <section class="night" id="download"><div class="w">
 <h2>Get Foxribe</h2>
 <div class="dls">
-<div class="dl on"><h3>Windows</h3><ul><li>Windows 10 or 11, 64-bit</li><li>NVIDIA card with 6 GB or more for both models</li><li>Works without one, with a single model and more slowly</li><li>About 20 GB of free space for everything</li></ul><a class="btn" id="win" href="https://github.com/motionsamm-lgtm/foxribe/releases/latest"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12M6 11l6 6 6-6M5 21h14"/></svg>Download for Windows</a></div>
-<!-- MAC: replace this card's last line with the real download button when the Mac beta is out -->
-<div class="dl" id="mac"><h3>Mac</h3><ul><li>For Apple Silicon: M1 and newer</li><li>In the works, starting as a beta</li></ul><span class="btn off">Coming soon</span></div>
+<div class="dl on"><h3>Windows</h3><ul><li>Windows 10 or 11, 64-bit</li><li>NVIDIA card with 6 GB or more for both models</li><li>Works without one, with a single model and more slowly</li><li>About 20 GB of free space for everything</li></ul><a class="btn" id="win" href="https://github.com/motionsamm-lgtm/foxribe/releases/latest"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12M6 11l6 6 6-6M5 21h14"/></svg>Download for Windows</a>
+<div class="first"><h4>First start on Windows</h4><ol><li>Open the file. Windows shows a blue warning.</li><li>Click More info.</li><li>Click Run anyway. After that, Foxribe updates itself.</li></ol></div></div>
+<div class="dl" id="mac"><h3>Mac <span class="new">New</span></h3><ul><li>Apple chip (M1 or newer), macOS 14 or newer</li><li>16 GB of memory for both models, 8 GB for one</li><li>About 12 GB of free space for everything</li><li>A beta: tested on GitHub's Macs (macOS 15 and 26), still new on people's own</li></ul><a class="btn" id="macdl" href="https://github.com/motionsamm-lgtm/foxribe/releases/latest"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12M6 11l6 6 6-6M5 21h14"/></svg>Download for Mac</a>
+<div class="first"><h4>First start on a Mac</h4><ol><li>Drag Foxribe onto Applications and open it. macOS blocks it, so click Done.</li><li>Open System Settings, then Privacy &amp; Security, and scroll down.</li><li>Click Open Anyway and confirm. You do this once per version.</li></ol></div></div>
 </div>
 <ol class="steps">
-<li><h3>Install it</h3><p>Windows warns about an unknown publisher, because the app isn't signed. Choose More info, then Run anyway.</p></li>
+<li><h3>Install it</h3><p>Your computer warns you the first time, because the app isn't signed. The steps are above.</p></li>
 <li><h3>Download the models</h3><p>You can start after the first one (3.1 GB). The second comes while you work.</p></li>
 <li><h3>Drop in a recording</h3><p>Audio or video. After the downloads, it works without internet.</p></li>
 </ol>
@@ -157,13 +167,14 @@ footer{padding:52px 0;color:var(--dim);font-size:16px} footer .w{display:flex;fl
 <section class="cream" id="questions"><div class="w">
 <h2 style="margin-bottom:36px">Questions</h2>
 <details><summary>Is it really free?</summary><p>Yes. The code is open too, under the MIT licence.</p></details>
-<details><summary>Is the installer safe?</summary><p>GitHub builds it from the public code, and every release has a checksum you can compare. The Windows warning appears because a signing certificate costs money every year.</p></details>
+<details><summary>Is the installer safe?</summary><p>GitHub builds it from the public code, and every release has a checksum you can compare. Windows and macOS warn you because a signing certificate costs money every year.</p></details>
 <details><summary>Which languages does it know?</summary><p>Both models listen in 28 languages. In others, such as Urdu, only one model listens, so expect more mistakes and fewer marks.</p></details>
 <details><summary>Does my recording go online?</summary><p>No. The app goes online to download its models and look for updates. If you connect Claude, the text it reads goes to Claude, but not the audio.</p></details>
+<details><summary>Something doesn't work. What now?</summary><p>In the app, choose Help, then Report a bug. It shows you the whole report before anything is sent, and leaves out your transcripts and file names. Reports are public, on <a href="https://github.com/motionsamm-lgtm/foxribe/issues/new/choose">GitHub</a>.</p></details>
 <details><summary>Was this called Whale Local?</summary><p>Yes, until version 0.3.0. It's the same app, and updating keeps your transcripts.</p></details>
 </div></section>
 
-<footer><div class="w"><a class="brand" href="#" style="color:var(--cream)"><img src="img/app-icon-small.svg" alt="">Foxribe</a><span><a href="https://github.com/motionsamm-lgtm/foxribe">Source on GitHub</a> · <a href="https://github.com/motionsamm-lgtm/foxribe/releases">All versions</a> · <a href="https://github.com/motionsamm-lgtm/foxribe/issues/new/choose">Report a problem</a></span></div></footer>
+<footer><div class="w"><a class="brand" href="#" style="color:var(--cream)"><img src="img/app-icon-small.svg" alt="">Foxribe</a><span><a href="https://github.com/motionsamm-lgtm/foxribe">Source on GitHub</a> · <a href="https://github.com/motionsamm-lgtm/foxribe/releases">All versions</a> · <a href="https://github.com/motionsamm-lgtm/foxribe/issues/new/choose">Report a bug</a></span></div></footer>
 <script>
 (function(){
   var still=matchMedia('(prefers-reduced-motion: reduce)');
@@ -172,10 +183,11 @@ footer{padding:52px 0;color:var(--dim);font-size:16px} footer .w{display:flex;fl
   setInterval(function(){if(!still.matches)show(!on)},3200);
   var tl=document.getElementById('tl'),b=document.getElementById('tlb');
   b.addEventListener('click',function(){var d=tl.classList.toggle('done');b.textContent=d?'Put them back':'Make the cuts'});
-  // Point the button straight at the newest installer; without an answer it stays on the release page.
+  // Point the buttons straight at the newest files; without an answer they stay on the release page.
   fetch('https://api.github.com/repos/motionsamm-lgtm/foxribe/releases/latest').then(function(r){return r.ok?r.json():null}).then(function(j){
-    var a=j&&(j.assets||[]).find(function(x){return /^Foxribe-Setup-.*-x64\.exe$/.test(x.name)});
-    if(a)document.getElementById('win').href=a.browser_download_url}).catch(function(){});
+    [['win',/^Foxribe-Setup-.*-x64\.exe$/],['macdl',/^Foxribe-Mac-.*-arm64\.dmg$/]].forEach(function(k){
+      var a=j&&(j.assets||[]).find(function(x){return k[1].test(x.name)});
+      if(a)document.getElementById(k[0]).href=a.browser_download_url})}).catch(function(){});
 })();
 </script>
 </body>

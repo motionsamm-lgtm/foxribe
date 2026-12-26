@@ -22,5 +22,19 @@ function make(root, many = 24, now = Date.now()) {
   }
   return ids;
 }
-module.exports = { make };
-if (require.main === module) { make(process.argv[2], Number(process.argv[3]) || 24); console.log('made'); }
+// For the pictures in README and on the website: the newest one is a garden video with doubtful words and retakes, and there are folders.
+function demo(root) {
+  const ids = make(root, 12), folder = path.join(root, 'transcripts', ids[0]), result = JSON.parse(fs.readFileSync(path.join(folder, 'result.json'))), name = 'Garden video - take 1.mp4';
+  // word?other = the models disagree, word?- = only one heard it, ~2.5 = silence in seconds
+  const lines = ['~1 Welcome back to the balcony garden.', '~2.2 today we are planting tomatoes in small pots and', '~.6 today we are planting tomatoes in small pots and I?- will show you the soil I use', '~.9 Um. First, make a few holes in the bottom of the pot.', '~1.4 Water has to get out, or the roots will rot.', '~3.6 Next, mix one part compost with two parts potting soil.', '~1.1 Leave it in the sun for a?- about six?sick hours a day.', '~1.2 leave it in the sun for about six hours a day', '~1.6 water it every?very morning', '~1.2 see you next week']; let t = 0;
+  result.chunks = lines.map(line => { const words = []; for (const w of line.split(' ')) { if (w[0] === '~') { t += Number(w.slice(1)); continue; } const [text, other] = w.split(/\?(?=[a-z-]+$)/), start = t; t += .16 + text.length * .032; words.push({ text, start: +start.toFixed(2), end: +(t - .03).toFixed(2), ...(other ? { low: true, alt: other === '-' ? '' : other } : {}) }); } return { start: words[0].start, end: words.at(-1).end, text: words.map(w => w.text).join(' '), speaker: null, words }; });
+  const info = { duration: +(t + 2).toFixed(1), language: 'en', people: 'one', sourceFolder: 'Garden' }, put = (f, value) => fs.writeFileSync(path.join(folder, f), JSON.stringify(value));
+  put('result.json', { ...result, ...info, text: result.chunks.map(c => c.text).join(' '), source: 'C:\\Recordings\\' + name }); put('summary.json', { ...JSON.parse(fs.readFileSync(path.join(folder, 'summary.json'))), ...info, name });
+  const wav = fs.readFileSync(path.join(folder, 'audio.webm')).subarray(0, 44 + Math.round(info.duration * 8000) * 2); wav.writeUInt32LE(wav.length - 8, 4); wav.writeUInt32LE(wav.length - 44, 40); fs.writeFileSync(path.join(folder, 'audio.webm'), wav);
+  const said = result.chunks.flatMap(c => c.words), rate = 20; put('waveform.json', { peaks: Buffer.from(Array.from({ length: Math.ceil(info.duration * rate) }, (_, i) => { const at = i / rate, w = said.find(x => x.start - .03 <= at && x.end + .03 >= at); return w ? Math.round(90 + 140 * Math.abs(Math.sin(at * 9.7) * Math.sin(at * 2.3 + 1))) : 5; })).toString('base64') });
+  const list = [['Garden channel', [0, 3, 9]], ['Podcast', [2, 7, 11]], ['Travel films', [1, 5]]].map(([n, of], i) => ({ id: uuid('folder ' + i), name: n, open: i < 2, of }));
+  fs.writeFileSync(path.join(root, 'folders.json'), JSON.stringify({ version: 1, current: list[0].id, folders: [...list.map(({ of, ...f }) => f), { id: 'claude', name: 'Claude', open: true }, { id: 'unsorted', name: 'Unsorted', open: false }], places: Object.fromEntries(list.flatMap(f => f.of.map(n => [ids[n], f.id]))) }));
+}
+module.exports = { make, demo };
+if (require.main === module && process.argv[3] === 'demo') demo(process.argv[2]);
+else if (require.main === module) { make(process.argv[2], Number(process.argv[3]) || 24); console.log('made'); }

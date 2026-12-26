@@ -7,6 +7,8 @@ For Macs with an Apple chip (M1 or newer) and macOS 14 or newer. It does not run
 | 16 GB or more | Both models. They take turns and check each other. |
 | 8 GB | One model, no second check. The app says so. |
 
+Tested on GitHub's Macs with macOS 15 and 26. It should run on macOS 14, but this version was not tested there.
+
 You need about 12 GB of free space. The speech models (about 9 GB on a 16 GB Mac) download once, inside the app.
 
 ## Install
