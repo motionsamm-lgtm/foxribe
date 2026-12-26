@@ -1,6 +1,6 @@
 {
   "name": "foxribe",
-  "version": "0.3.1",
+  "version": "0.5.0",
   "description": "Teaches Claude to transcribe, check, search and trim recordings with the Foxribe app for Windows.",
   "author": { "name": "motionsamm-lgtm" },
   "homepage": "https://github.com/motionsamm-lgtm/foxribe",

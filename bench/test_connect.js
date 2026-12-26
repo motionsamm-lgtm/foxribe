@@ -34,6 +34,8 @@ const make = (name, more = {}) => { const home = path.join(top, name); fs.mkdirS
       await link.set('code', true); let c = JSON.parse(fs.readFileSync(file, 'utf8')); assert.equal(c.mcpServers.foxribe.command, tool.command); assert.deepEqual(c.mcpServers.foxribe.args, tool.args); assert.equal(c.mcpServers.foxribe.env.ELECTRON_RUN_AS_NODE, '1'); assert.ok(c.mcpServers.other);
       assert.equal((await link.status()).code.on, true); await link.set('code', false); c = JSON.parse(fs.readFileSync(file, 'utf8')); assert.ok(!c.mcpServers.foxribe && c.mcpServers.other); console.log('real Claude Code program: ok');
     }
+    // Claude only fetches a plugin again when its number is higher
+    assert.equal(require('../claude-plugin/.claude-plugin/plugin.json').version, require('../package.json').version, 'the Claude plugin has another version than the app');
     console.log('connection tests passed');
   } finally { fs.rmSync(top, { recursive: true, force: true }); }
 })().catch(e => { console.error(e); process.exitCode = 1; });
