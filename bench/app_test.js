@@ -5,6 +5,7 @@ const root = path.join(__dirname, '..'), shots = path.join(root, 'logs/shots'); 
 const picks = []; dialog.showOpenDialog = async () => { const p = picks.shift(); return p ? { canceled: false, filePaths: [].concat(p) } : { canceled: true, filePaths: [] }; };
 const opened = []; require('electron').shell.openExternal = async url => { opened.push(url); };      // nothing opens in a real browser
 const saves = []; dialog.showSaveDialog = async () => { const p = saves.shift(); return p ? { canceled: false, filePath: p } : { canceled: true }; };
+if (process.env.WHALE_STILL) app.commandLine.appendSwitch('force-prefers-reduced-motion');
 app.setAppPath(root); app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 require('../main.js');
 const wait = ms => new Promise(r => setTimeout(r, ms));

@@ -25,5 +25,5 @@ fox-select { display: block; min-width: 0; }
 .fox-panel .fox-tick { margin-left: auto; color: var(--accent); stroke-width: 2.2; visibility: hidden; } .fox-tag + .fox-tick { margin-left: 0; } .fox-option[aria-selected=true] .fox-tick { visibility: visible; }
 .fox-foot { margin-top: 6px; padding-top: 6px; border-top: 1px solid color-mix(in oklab, var(--line) 70%, transparent); } .fox-foot[hidden] { display: none; } .fox-foot .fox-tick { display: none; }
 .fox-none { margin: 0; padding: 4px 16px 18px; color: var(--muted); } .fox-none[hidden] { display: none; }
-@media (prefers-reduced-motion: reduce) { .fox-panel:popover-open { animation: none; } .fox-field, .fox-field svg { transition: none; } }
+@media (prefers-reduced-motion: reduce) { fox-select, fox-select * { animation: none !important; transition: none !important; } }          /* a very short transition would still delay the place and the cursor by one frame */
 @media (forced-colors: active) { .fox-option.active { outline: 2px solid; outline-offset: -2px; } .fox-field:focus-visible { outline: 2px solid; } }

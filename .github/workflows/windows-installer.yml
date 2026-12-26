@@ -66,6 +66,8 @@ jobs:
         shell: bash
         run: |
           mkdir -p logs; for s in "folders 500" "select 24" "report 24"; do set -- $s; echo "== $1"; sh bench/run_ui.sh bench/steps_$1.js $2 2>&1 | tee "logs/$1.log" | tail -25; grep -q 'STEPS OK' "logs/$1.log"; done
+          # Once more with animations switched off, as some people have it
+          WHALE_STILL=1 sh bench/run_ui.sh bench/steps_select.js 24 > logs/still.log 2>&1 || true; tail -n 5 logs/still.log; grep -q 'STEPS OK' logs/still.log
           sh bench/run_bugs.sh
 
       - name: Build installer
