@@ -91,3 +91,34 @@ jobs:
             release/latest.yml
           if-no-files-found: error
           retention-days: 7
+
+  # The published version updates itself to this one, as it will on everyone's PC, and every transcript and setting is compared.
+  update:
+    needs: build-windows-x64
+    strategy:
+      fail-fast: false
+      matrix:
+        installed: [me, allusers]
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: Foxribe-Windows-x64
+          path: new
+      - name: Update from the published version
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download -p 'Foxribe-Setup-*-x64.exe' -D old
+          node bench/win_update.js old/*.exe new ${{ matrix.installed }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: update-pictures-${{ matrix.installed }}
+          path: logs/shots

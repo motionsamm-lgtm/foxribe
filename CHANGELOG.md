@@ -10,6 +10,7 @@
 
 **Better**
 - Search shows which folder a transcript is in.
+- Updates on Windows install without asking anything and open the app again.
 - Claude can sort transcripts into folders. It still cannot delete anything.
 
 ## 0.3.1
