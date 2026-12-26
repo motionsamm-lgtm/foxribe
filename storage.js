@@ -6,8 +6,8 @@ const path = require('path');
 const { createHash } = require('crypto');
 
 const MARK = 'whale-data.json';                       // says that this folder is complete and in use
-const KEEP = ['transcripts', 'speaker-models', 'names.json', 'claude.json', 'settings.json'];
-const TEXT = ['transcripts', 'names.json', 'claude.json', 'settings.json'];
+const KEEP = ['transcripts', 'speaker-models', 'names.json', 'claude.json', 'settings.json', 'folders.json'];
+const TEXT = ['transcripts', 'names.json', 'claude.json', 'settings.json', 'folders.json'];
 const SKIP = /\.tmp$/i;
 const HEAVY = new Set(['audio.webm', 'waveform.json']);          // can be made again from the recording
 

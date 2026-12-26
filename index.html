@@ -8,9 +8,13 @@
   <title>Foxribe</title>
   <link rel="stylesheet" href="themes.css">
   <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="ui/select.css">
   <script src="ui/model.js" defer></script>
   <script src="ui/player.js" defer></script>
   <script src="ui/reader.js" defer></script>
+  <script src="ui/languages.js" defer></script>
+  <script src="ui/select.js" defer></script>
+  <script src="ui/library.js" defer></script>
   <script src="renderer.js" defer></script>
 </head>
 <body>
@@ -19,7 +23,9 @@
     <aside class="sidebar">
       <button id="newJob" class="new-button" aria-current="page"><svg><use href="#i-plus"/></svg>New transcription<span id="queueBadge" class="badge" hidden></span></button>
       <label class="library-search"><svg><use href="#i-search"/></svg><input id="librarySearch" type="search" placeholder="Search transcripts" aria-label="Search transcripts"></label>
+      <div class="library-head"><h2 id="foldersTitle">Folders</h2><button id="newFolder" class="icon" title="New folder" aria-label="New folder"><svg><use href="#i-folder-plus"/></svg></button></div>
       <nav id="library" class="library" aria-label="Transcripts"></nav>
+      <div id="chosenBar" class="chosen-bar" role="group" aria-label="Selected transcripts" hidden><span id="chosenCount" role="status"></span><span class="grow"></span><button id="chosenMove" class="small" aria-haspopup="menu">Move to…</button><button id="chosenNone" class="icon" aria-label="Clear the selection"><svg><use href="#i-close"/></svg></button></div>
       <footer class="sidebar-foot">
         <button id="openNames"><svg><use href="#i-tag"/></svg>Names lists</button>
         <button id="openSettings"><svg><use href="#i-dial"/></svg>Settings</button>
@@ -52,14 +58,12 @@
               <label><input type="radio" name="mode" value="cheetah"><span><b>Fast</b><small>Quick draft</small></span></label>
             </fieldset>
             <div class="fields">
-              <label>Language<select id="language">
-                <option value="auto">Detect automatically</option><option value="en">English</option><option value="ur">Urdu</option>
-                <option value="hi">Hindi</option><option value="ar">Arabic</option><option value="es">Spanish</option><option value="fr">French</option>
-                <option value="de">German</option><option value="ru">Russian</option><option value="zh">Chinese</option><option value="ja">Japanese</option></select></label>
-              <label>Names list<select id="namesList"></select></label>
-              <label>Speakers<select id="speakerCount"><option value="0">Don't label</option><option value="-1">Label automatically</option>
+              <label>Language<fox-select id="language" label="Language" search="Search languages"></fox-select></label>
+              <label>Names list<fox-select id="namesList" label="Names list"></fox-select></label>
+              <label>Speakers<fox-select id="speakerCount" label="Speakers"><option value="0">Don't label</option><option value="-1">Label automatically</option>
                 <option value="2">2 people</option><option value="3">3 people</option><option value="4">4 people</option><option value="5">5 people</option>
-                <option value="6">6 people</option><option value="7">7 people</option><option value="8">8 people</option></select></label>
+                <option value="6">6 people</option><option value="7">7 people</option><option value="8">8 people</option></fox-select></label>
+              <label>Save in<fox-select id="saveIn" label="Save in folder"></fox-select></label>
             </div>
             <p id="modeNote" class="hint"></p>
           </div>
@@ -102,7 +106,7 @@
           <span id="now" class="time">0:00</span>
           <div class="wave" id="wave" role="slider" tabindex="0" aria-label="Position in the recording" aria-valuemin="0"><canvas id="waveCanvas"></canvas></div>
           <span id="total" class="time">0:00</span>
-          <button id="speed" class="speed" title="Playback speed ( [ and ] )">1×</button>
+          <fox-select id="speed" class="compact speed" label="Playback speed" title="Playback speed ( [ and ] )"></fox-select>
           <div id="noPlayer" class="no-player" hidden><span id="noPlayerText">This transcript has no playback audio yet.</span><button id="linkRecording">Find the recording</button></div>
         </footer>
         <audio id="audio" preload="auto"></audio>
@@ -111,6 +115,8 @@
   </div>
 
   <div id="popover" class="popover" popover="manual"></div>
+  <div id="contextMenu" class="fox-panel context" popover="auto" role="menu"></div>
+  <div id="dragGhost" class="drag-ghost" aria-hidden="true"></div>
   <div id="toast" class="toast" role="status"></div>
 
   <dialog id="settingsDialog" aria-labelledby="settingsTitle">
@@ -155,6 +161,14 @@
     </form>
   </dialog>
 
+  <dialog id="folderDialog" class="small-dialog" aria-labelledby="folderTitle">
+    <form id="folderForm">
+      <header><h2 id="folderTitle">New folder</h2><button type="button" class="icon" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></header>
+      <div class="dialog-body"><input id="folderNameInput" type="text" maxlength="60" placeholder="Client or project" aria-label="Folder name" autocomplete="off" spellcheck="false" autofocus><p id="folderError" class="notice" role="alert" hidden></p></div>
+      <footer><span class="grow"></span><button type="button" data-close>Cancel</button><button class="primary" id="folderSave">Create</button></footer>
+    </form>
+  </dialog>
+
   <dialog id="exportDialog" aria-labelledby="exportTitle">
     <form id="exportForm">
       <header><h2 id="exportTitle" tabindex="-1" autofocus>Export</h2><button type="button" class="icon" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></header>
@@ -168,7 +182,7 @@
           <div class="caption-settings" id="captionSettings">
             <label>Characters per line<input id="maxChars" type="number" min="8" max="120"></label>
             <label>Words per caption<input id="maxWords" type="number" min="0" max="40" placeholder="No limit"></label>
-            <label>Lines per caption<select id="maxLines"><option>1</option><option>2</option><option>3</option></select></label>
+            <label>Lines per caption<fox-select id="maxLines" label="Lines per caption"><option value="1">1</option><option value="2">2</option><option value="3">3</option></fox-select></label>
           </div>
         </div>
         <div class="export-preview"><h3 id="previewTitle">Preview</h3><pre id="exportPreview"></pre></div>
@@ -183,7 +197,7 @@
       <header><h2 id="trimTitle" tabindex="-1" autofocus>Trim</h2><button type="button" class="icon" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></header>
       <div class="trim-top">
         <p id="trimSummary" role="status"></p><span class="grow"></span>
-        <label class="tick">Pauses from<select id="trimPause"><option value="0.5">0.5 s</option><option value="0.8">0.8 s</option><option value="1.2">1.2 s</option><option value="2">2 s</option></select></label>
+        <label class="tick">Pauses from<fox-select id="trimPause" class="compact" label="Pauses from"><option value="0.5">0.5 s</option><option value="0.8">0.8 s</option><option value="1.2">1.2 s</option><option value="2">2 s</option></fox-select></label>
         <button type="button" id="trimSure" class="small">Tick recommended</button><button type="button" id="trimNone" class="small">Untick all</button>
       </div>
       <div class="dialog-body"><ol id="trimList" class="trim-list" aria-label="Cuts"></ol></div>
@@ -194,6 +208,9 @@
 
   <svg hidden xmlns="http://www.w3.org/2000/svg">
     <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 20 20"><path d="m6 8 4 4 4-4"/></symbol>
+    <symbol id="i-tick" viewBox="0 0 20 20"><path d="m5 10.500 3.500 3.500L15.500 6.500"/></symbol>
+    <symbol id="i-folder-plus" viewBox="0 0 20 20"><path d="M3 6a1.500 1.500 0 0 1 1.500-1.500H8l1.800 2h5.700A1.500 1.500 0 0 1 17 8v6.500a1.500 1.500 0 0 1-1.500 1.500h-11A1.500 1.500 0 0 1 3 14.500zM10 9v4M8 11h4"/></symbol>
     <symbol id="i-search" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5"/><path d="m13 13 3.5 3.5"/></symbol>
     <symbol id="i-tag" viewBox="0 0 20 20"><path d="M4 5h12M4 10h12M4 15h7"/></symbol>
     <symbol id="i-dial" viewBox="0 0 20 20"><path d="M3 6h7M14 6h3M3 14h3M10 14h7"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="14" r="2"/></symbol>

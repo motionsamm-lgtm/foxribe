@@ -108,13 +108,30 @@ function tools(source) {
     return `${count} ${count === 1 ? 'suggestion' : 'suggestions'} saved. The transcript itself did not change: the user accepts or refuses each one in Foxribe.` +
       (refused.length ? `\nNot saved (${refused.length}):\n${refused.slice(0, 50).join('\n')}` : '');
   };
+  // A folder by its name or id. Only the user makes, renames and deletes folders.
+  const folder = async wanted => {
+    if (typeof wanted !== 'string' || !wanted.trim() || wanted.length > 100) fail('"folder" is the name of a folder.');
+    const state = await source.folders(), name = wanted.trim().toLowerCase();
+    return state.folders.find(f => f.id === wanted) || state.folders.find(f => f.name.toLowerCase() === name) || fail(`There is no folder called "${wanted.trim()}". Folders: ${state.folders.map(f => f.name).join(', ')}. Only the user can make a new one, in Foxribe.`);
+  };
   return {
+    async list_folders(args) {
+      only(args, [], 'The request'); const state = await source.folders(), all = await source.list();
+      return state.folders.map(f => { const n = all.filter(x => state.of(x) === f.id).length; return `${f.name}  (${n} ${n === 1 ? 'transcript' : 'transcripts'})`; }).join('\n');
+    },
+    async move_transcripts(args) {
+      only(args, ['ids', 'folder'], 'The request');
+      if (!Array.isArray(args.ids) || !args.ids.length || args.ids.length > 500 || args.ids.some(id => typeof id !== 'string')) fail('"ids" is a list of 1 to 500 transcript ids.');
+      const to = await folder(args.folder), ids = [...new Set(args.ids)]; await source.move(ids, to.id);
+      return `${ids.length} ${ids.length === 1 ? 'transcript is' : 'transcripts are'} now in "${to.name}". Only the place in the list changed.`;
+    },
     async list_transcripts(args) {
-      only(args, ['search'], 'The request');
+      only(args, ['search', 'folder'], 'The request');
       if (args.search !== undefined && typeof args.search !== 'string') fail('"search" must be text.');
-      const wanted = (args.search || '').trim().toLowerCase(), all = (await source.list()).filter(x => x.name.toLowerCase().includes(wanted));
-      if (!all.length) return wanted ? 'No transcript has that name.' : 'There are no transcripts yet.';
-      return all.slice(0, 50).map(x => `${x.id}  ${x.name}  (${new Date(x.created).toISOString().slice(0, 10)}${x.duration ? ', ' + Model.clock(x.duration) : ''})`).join('\n') +
+      const state = await source.folders(), inside = args.folder === undefined ? null : await folder(args.folder), names = new Map(state.folders.map(f => [f.id, f.name]));
+      const wanted = (args.search || '').trim().toLowerCase(), all = (await source.list()).filter(x => x.name.toLowerCase().includes(wanted) && (!inside || state.of(x) === inside.id));
+      if (!all.length) return wanted ? 'No transcript has that name.' : inside ? 'This folder is empty.' : 'There are no transcripts yet.';
+      return all.slice(0, 50).map(x => `${x.id}  ${x.name}  (${new Date(x.created).toISOString().slice(0, 10)}${x.duration ? ', ' + Model.clock(x.duration) : ''}, folder "${names.get(state.of(x))}")`).join('\n') +
         (all.length > 50 ? `\n${all.length - 50} more. Use "search".` : '');
     },
     async read_transcript(args) {
@@ -125,7 +142,7 @@ function tools(source) {
       return `${name}, part ${part} of ${all.length}. ${open} doubtful ${open === 1 ? 'spot' : 'spots'} in the whole transcript.\n\n${all[part - 1]}`;
     },
     async transcribe(args) {
-      only(args, ['paths', 'people', 'language', 'names', 'speakers', 'quality'], 'The request');
+      only(args, ['paths', 'people', 'language', 'names', 'speakers', 'quality', 'folder'], 'The request');
       const { paths, people = 'one', language = 'auto', names, speakers = people === 'several', quality: asked = 'best' } = args;
       if (!Array.isArray(paths) || !paths.length || paths.length > 200) fail('"paths" is a list of files or folders.');
       if (!['one', 'several'].includes(people)) fail('"people" is "one" or "several".');
@@ -134,8 +151,9 @@ function tools(source) {
       if (typeof language !== 'string' || !/^(auto|[a-z]{2,3})$/.test(language)) fail('"language" is "auto" or a code such as "en".');
       if (typeof speakers !== 'boolean' && !(Number.isInteger(speakers) && speakers >= 2 && speakers <= 10)) fail('"speakers" is true, false, or how many there are, 2 to 10.');
       if (names !== undefined && !(typeof names === 'string' && names.length <= 80) && !(Array.isArray(names) && names.length <= 300 && names.every(n => typeof n === 'string' && n.length <= 80) && names.join(', ').length <= 4000)) fail('"names" is the name of a saved list, or a list of names.');
-      const jobs = await source.transcribe(paths, { people, language, mode: quality, speakers: speakers !== false, speakerCount: typeof speakers === 'number' ? speakers : -1 }, names);
-      return `${jobs.length} ${jobs.length === 1 ? 'recording is' : 'recordings are'} in the queue of Foxribe. They run in the background, one after the other. Follow them with "jobs".\n` + jobs.map(j => `${j.key}  ${j.name}`).join('\n');
+      const to = args.folder === undefined ? { id: 'claude', name: 'Claude' } : await folder(args.folder);
+      const jobs = await source.transcribe(paths, { folder: to.id, people, language, mode: quality, speakers: speakers !== false, speakerCount: typeof speakers === 'number' ? speakers : -1 }, names);
+      return `${jobs.length} ${jobs.length === 1 ? 'recording is' : 'recordings are'} in the queue of Foxribe and will be in the folder "${to.name}". They run in the background, one after the other. Follow them with "jobs".\n` + jobs.map(j => `${j.key}  ${j.name}`).join('\n');
     },
     async jobs(args) {
       only(args, ['job', 'wait'], 'The request'); number(args.wait, 'wait', 0, 50);

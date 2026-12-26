@@ -61,9 +61,11 @@ let opening = 0, current = null, saveTimer = null, saving = Promise.resolve();
 
 const SPEEDS = [.75, 1, 1.25, 1.5, 1.75, 2];
 let speed = store.get('speed', 1);
-function setSpeed(value) { speed = value; player.setSpeed(speed); $('speed').textContent = speed + '×'; store.set('speed', speed); }
+function setSpeed(value) { speed = value; player.setSpeed(speed); $('speed').value = speed; store.set('speed', speed); }
 const stepSpeed = by => setSpeed(SPEEDS[Math.min(SPEEDS.length - 1, Math.max(0, SPEEDS.indexOf(speed) + by))]);
-$('speed').onclick = () => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]);
+$('speed').options = SPEEDS.map(value => ({ value: String(value), label: value + '×' }));
+// After a click the next Space plays again, instead of opening the menu once more.
+$('speed').onchange = e => { setSpeed(Number(e.target.value)); if (!e.target.button.matches(':focus-visible')) $('play').focus({ preventScroll: true }); };
 $('play').onclick = () => player.toggle();
 
 function goHome() { opening++; reader.finishEdit(true); flushSave(); show('home'); }
@@ -71,7 +73,7 @@ function show(view) {
   if (view === 'home') { player.audio.pause(); reader.closePopover(); current = null; }
   $('home').hidden = view !== 'home'; $('readerView').hidden = view === 'home';
   $('newJob').toggleAttribute('aria-current', view === 'home'); if (view === 'home') { $('newJob').setAttribute('aria-current', 'page'); requestAnimationFrame(drawDrop); }
-  markLibrary();
+  Library.mark(current?.id);
 }
 
 const MODES = { whale: 'Best', dolphin: 'Balanced', cheetah: 'Fast' };
@@ -94,7 +96,7 @@ async function openTranscript(id) {
   let result;
   try { result = await api.readTranscript(id); } catch (error) { return toast('This transcript could not be opened. ' + plain(error)); }
   if (ticket !== opening) return;      // something else was opened meanwhile
-  const item = library.find(x => x.id === id);
+  const item = Library.item(id);
   current = { id, session: ticket, name: item?.name || 'Transcript', result, edited: Boolean(result.edits) };
   const lines = result.edits ? result.edits.lines.map(line => ({ ...line, id: Model.newId() })) : Model.fromResult(result);
   $('readerTitle').textContent = stem(current.name); $('readerTitle').title = current.name;
@@ -121,30 +123,20 @@ function flushSave() {
   clearTimeout(saveTimer); const doc = current;
   if (!doc?.dirty) return saving;
   doc.dirty = false; const lines = reader.lines.map(({ id, ...line }) => line);
-  return saving = saving.then(() => api.saveEdits({ id: doc.id, lines, session: doc.session })).then(() => { const item = library.find(x => x.id === doc.id); if (item && !item.edited) { item.edited = true; drawLibrary(); } })
+  return saving = saving.then(() => api.saveEdits({ id: doc.id, lines, session: doc.session })).then(() => { const item = Library.item(doc.id); if (item && !item.edited) { item.edited = true; Library.draw(); } })
     .catch(error => { doc.dirty = true; toast('Your edits could not be saved. ' + plain(error), { label: 'Try again', run: flushSave }); });
 }
 addEventListener('beforeunload', flushSave); addEventListener('blur', flushSave);
 
 // ---- Library ---------------------------------------------------------------------------------------
-let library = [];
-async function loadLibrary() { try { library = await api.listTranscripts(); } catch (error) { toast('Saved transcripts could not be listed. ' + plain(error)); } drawLibrary(); }
-function drawLibrary() {
-  const query = $('librarySearch').value.trim().toLowerCase(), box = $('library'); box.textContent = '';
-  const today = new Date().setHours(0, 0, 0, 0), day = 864e5; let title = null, list;
-  const shown = library.filter(x => (x.name + ' ' + (x.sourceFolder || '')).toLowerCase().includes(query));
-  for (const item of shown) {
-    const group = item.created >= today ? 'Today' : item.created >= today - day ? 'Yesterday' : item.created >= today - 6 * day ? 'This week' : 'Earlier';
-    if (group !== title) { title = group; box.append(element('h2', group)); list = element('ul'); box.append(list); }
-    const b = element('button', undefined, 'entry'); b.dataset.id = item.id; b.title = item.name;
-    b.append(element('span', stem(item.name), 'entry-name'), element('small', [item.duration ? Model.clock(item.duration) : '', item.sourceFolder || '', item.edited ? 'edited' : ''].filter(Boolean).join(' · ')));
-    b.onclick = () => openTranscript(item.id); const li = element('li'); li.append(b); list.append(li);
-  }
-  if (!shown.length) box.append(element('p', library.length ? 'No transcript has that name.' : 'Finished transcripts appear here.', 'hint'));
-  markLibrary();
+const loadLibrary = () => Library.load();
+Library.start({ open: id => openTranscript(id), changed: drawFolderChoice });
+// Which folder new transcriptions go to: the one that is open in the list. It can also be chosen here.
+function drawFolderChoice({ folders, current }) {
+  const box = $('saveIn'); box.options = [...folders.map(f => ({ value: f.id, label: f.name })), { action: true, value: 'new', label: 'New folder…' }]; box.value = current;
 }
-function markLibrary() { for (const b of $('library').querySelectorAll('.entry')) b.toggleAttribute('aria-current', b.dataset.id === current?.id); }
-$('librarySearch').oninput = drawLibrary;
+$('saveIn').onchange = e => Library.show(e.target.value);
+$('saveIn').addEventListener('action', () => Library.nameFolder(null));
 $('newJob').onclick = goHome;
 
 // ---- Where the data is -----------------------------------------------------------------------------
@@ -160,11 +152,10 @@ $('openData').onclick = () => showStorage('data'); $('openBackups').onclick = ()
 // ---- Names lists -----------------------------------------------------------------------------------
 let lists = [], draft = [], draftId = null;
 function fillNames(selected = store.get('namesList', '')) {
-  const box = $('namesList'); box.textContent = ''; box.append(new Option('None', ''));
-  for (const list of lists) box.append(new Option(list.name || 'Untitled', list.id));
-  box.append(new Option('Edit lists…', '+')); box.value = lists.some(l => l.id === selected) ? selected : ''; box.dataset.last = box.value;
+  const box = $('namesList'); box.options = [{ value: '', label: 'None' }, ...lists.map(l => ({ value: l.id, label: l.name || 'Untitled' })), { action: true, value: 'new', label: 'New list…' }, { action: true, value: 'edit', label: 'Edit lists…' }]; box.value = selected;
 }
-$('namesList').onchange = e => { if (e.target.value === '+') { e.target.value = e.target.dataset.last; openNames(e.target.value); } else { e.target.dataset.last = e.target.value; store.set('namesList', e.target.value); } };
+$('namesList').onchange = e => store.set('namesList', e.target.value);
+$('namesList').addEventListener('action', e => { openNames($('namesList').value); if (e.detail === 'new' && lists.length) $('addList').click(); });
 function openNames(id) { draft = structuredClone(lists); if (!draft.length) draft.push({ id: crypto.randomUUID(), name: '', terms: [] }); draftId = draft.some(l => l.id === id) ? id : draft[0].id; drawNames(); $('namesDialog').showModal(); $('listName').focus(); }
 function drawNames() {
   const box = $('nameLists'); box.textContent = '';
@@ -222,13 +213,22 @@ const people = () => document.querySelector('[name=people]:checked').value;
 const SEVERAL_NOTES = { whale: 'One model writes, a second one checks. Only the biggest doubts are underlined, about 10 per minute.', dolphin: 'One model, no second check. Only its biggest doubts are underlined.', cheetah: MODE_NOTES.cheetah };
 function setModeNote() { store.set('mode', mode()); store.set('people', people()); $('modeNote').textContent = (people() === 'several' ? SEVERAL_NOTES : MODE_NOTES)[mode()]; }
 $('modes').onchange = $('people').onchange = setModeNote;
-$('language').onchange = e => store.set('language', e.target.value); $('speakerCount').onchange = e => store.set('speakerCount', e.target.value);
+
+// "Detect automatically" first, then the last three that were used, then all of them. "Double-checked": both models know the language.
+const languageRow = ([code, name, own, also], group) => ({ value: code, label: name, note: own === name ? '' : own, lang: code, find: also, tag: BOTH.has(code) ? 'Double-checked' : '', group });
+function fillLanguages() {
+  const box = $('language'), now = box.value || store.get('language', 'auto'), recent = store.get('recentLanguages', []).map(code => LANGUAGES.find(l => l[0] === code)).filter(Boolean);
+  box.options = [{ value: 'auto', label: 'Detect automatically' }, ...recent.map(l => languageRow(l, 'Recently used')), ...LANGUAGES.map(l => languageRow(l, 'All languages'))]; box.value = now;
+}
+$('language').addEventListener('opening', fillLanguages);
+$('language').onchange = e => { const code = e.target.value; store.set('language', code); if (code !== 'auto') store.set('recentLanguages', [code, ...store.get('recentLanguages', []).filter(x => x !== code)].slice(0, 3)); };
+ $('speakerCount').onchange = e => store.set('speakerCount', e.target.value);
 
 function addFiles(files) {
   const list = lists.find(l => l.id === $('namesList').value), count = Number($('speakerCount').value);
   for (const f of files) {
     if (!f.path) continue;
-    jobs.push({ id: nextJob++, name: f.name, state: 'waiting', step: null, done: 0, options: { file: f.path, mode: mode(), people: people(), language: $('language').value, speakers: count !== 0, speakerCount: count || -1, names: list ? list.terms.join(', ') : '' } });
+    jobs.push({ id: nextJob++, name: f.name, state: 'waiting', step: null, done: 0, options: { file: f.path, mode: mode(), people: people(), language: $('language').value, speakers: count !== 0, speakerCount: count || -1, names: list ? list.terms.join(', ') : '', folder: Library.state.current } });
   }
   drawQueue(); work();
 }
@@ -283,7 +283,7 @@ api.onJobEvent(e => {
 // Recordings Claude added wait in the same queue. Claude hears how they are doing and can only cancel its own.
 function tellClaude(job) { if (job.claude) api.claudeJob({ key: job.claude, state: job.state, step: stepsOf(job).find(s => s[0] === job.step)?.[1] || '', message: job.message || '', done: job.done, id: job.result?.id, error: job.error || '' }); }
 api.onClaudeFiles(({ files, options }) => {
-  for (const f of files) jobs.push({ id: nextJob++, claude: f.key, name: f.name, state: 'waiting', step: null, done: 0, options: { ...options, file: f.path } });
+  for (const f of files) jobs.push({ id: nextJob++, claude: f.key, name: f.name, state: 'waiting', step: null, done: 0, options: { ...options, file: f.path, by: 'claude' } });
   drawQueue(); work(); toast(`Claude added ${files.length === 1 ? stem(files[0].name) : files.length + ' recordings'}.`);
 });
 api.onClaudeCancel(key => {
@@ -311,10 +311,11 @@ async function work() {
 $('clearDone').onclick = () => { for (let i = jobs.length; i--;) if (!['waiting', 'running'].includes(jobs[i].state)) jobs.splice(i, 1); drawQueue(); };
 $('dropzone').onclick = async () => addFiles(await api.pickAudio());
 let dragDepth = 0;
-addEventListener('dragenter', e => { e.preventDefault(); if (!dragDepth++) document.body.classList.add('dragging'); });
-addEventListener('dragleave', () => { if (!--dragDepth) document.body.classList.remove('dragging'); });
-addEventListener('dragover', e => e.preventDefault());
-addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging'); const files = [...e.dataTransfer.files].map(f => ({ name: f.name, path: api.pathForFile(f) })); if (files.length) { if ($('home').hidden) goHome(); addFiles(files); } });
+const fromOutside = e => e.dataTransfer.types.includes('Files');
+addEventListener('dragenter', e => { if (!fromOutside(e)) return; e.preventDefault(); if (!dragDepth++) document.body.classList.add('dragging'); });
+addEventListener('dragleave', e => { if (fromOutside(e) && !--dragDepth) document.body.classList.remove('dragging'); });
+addEventListener('dragover', e => { if (fromOutside(e)) e.preventDefault(); });
+addEventListener('drop', e => { if (!fromOutside(e)) return; e.preventDefault(); dragDepth = 0; document.body.classList.remove('dragging'); const files = [...e.dataTransfer.files].map(f => ({ name: f.name, path: api.pathForFile(f) })); if (files.length) { if ($('home').hidden) goHome(); addFiles(files); } });
 api.onCloseBlocked(() => toast('A recording is still being transcribed.', { label: 'Cancel it', run: () => { const job = jobs.find(j => j.state === 'running'); if (job) cancel(job); else api.cancelJob(); } }));
 
 // The drop area is a resting waveform, the same shape the player uses.
@@ -347,6 +348,7 @@ $('more').onclick = () => {
   box.textContent = ''; const menu = element('div', undefined, 'menu');
   const add = (label, run, off) => { const b = element('button', label); b.disabled = Boolean(off); b.onclick = () => { reader.closePopover(); run(); }; menu.append(b); };
   add('Copy all text', async () => { await navigator.clipboard.writeText(Model.toTxt(reader.lines)); toast('Copied.'); });
+  add('Move to a folder…', () => Library.moveMenu(current.id, $('more')));
   add('Go back to the original', restoreOriginal, !current.edited); box.append(menu); reader.place($('more'));
   const doc = current;
   api.listVersions(doc.id).then(all => {
@@ -365,7 +367,7 @@ async function openVersion(at) {
 async function restoreOriginal() {
   await flushSave(); const doc = current;
   try { await api.restoreOriginal(doc.id); } catch (error) { return toast('Could not go back to the original. ' + plain(error)); }
-  reader.apply(Model.fromResult(doc.result)); clearTimeout(saveTimer); doc.dirty = false; doc.edited = false; const item = library.find(x => x.id === doc.id); if (item) item.edited = false; drawLibrary(); describe(); refreshTools();
+  reader.apply(Model.fromResult(doc.result)); clearTimeout(saveTimer); doc.dirty = false; doc.edited = false; const item = Library.item(doc.id); if (item) item.edited = false; Library.draw(); describe(); refreshTools();
   toast('Back to the original.', { label: 'Undo', run: () => reader.undo() });
 }
 
@@ -495,7 +497,7 @@ $('claudeOn').onchange = async e => { try { drawClaude(await api.claudeAccess(e.
 api.claudeAccess().then(drawClaude, () => {}); api.ready();
 api.onClaudeSuggestions(({ id, picks, count }) => {
   if (current?.id === id) { current.result.claude = picks; reader.setClaude(picks); }
-  const name = library.find(x => x.id === id)?.name || 'a transcript';
+  const name = Library.item(id)?.name || 'a transcript';
   toast(`Claude looked at ${count} doubtful ${count === 1 ? 'spot' : 'spots'} in ${stem(name)}.`, current?.id === id ? undefined : { label: 'Open', run: () => openTranscript(id) });
 });
 $('checkUpdates').onclick = () => api.checkForUpdates();
@@ -522,7 +524,7 @@ api.onMenu(action => {
 // ---- Keyboard ----
 addEventListener('keydown', e => {
   if (document.querySelector('dialog[open]')) return;
-  const typing = e.target.closest('input, textarea, select, [contenteditable]'), open = !$('readerView').hidden, command = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
+  const typing = e.target.closest('input, textarea, [contenteditable]'), open = !$('readerView').hidden, command = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
   if (!open) return;
   if (command && key === 'f') { e.preventDefault(); return openFind(); }
   if (e.key === 'Escape') { if (reader.doubt || $('popover').matches(':popover-open')) reader.closePopover(); else if (!$('findBar').hidden) closeFind(); return; }
@@ -539,6 +541,7 @@ addEventListener('keydown', e => {
 
 // ---- Start ----
 for (const [name, first] of [['mode', 'whale'], ['people', 'one']]) { const m = document.querySelector(`[name=${name}][value="${store.get(name, first)}"]`); if (m) m.checked = true; }
-$('language').value = store.get('language', 'auto'); $('speakerCount').value = store.get('speakerCount', '0'); setModeNote(); setSpeed(speed);
+if (!settings.recentLanguages && store.get('language', 'auto') !== 'auto') store.set('recentLanguages', [store.get('language')]);
+fillLanguages(); $('speakerCount').value = store.get('speakerCount', '0'); setModeNote(); setSpeed(speed);
 api.getNames().then(found => { lists = found; fillNames(); }, () => fillNames());
 applyTheme(); show('home'); loadLibrary(); showStorage(); document.fonts.ready.then(drawDrop);

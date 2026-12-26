@@ -18,7 +18,7 @@ app.whenReady().then(async () => {
       win, wait, picks, saves, root,
       js: code => win.webContents.executeJavaScript(`(async()=>{${code}})()`, true),
       shot: async name => { await wait(350); fs.writeFileSync(path.join(shots, name + '.png'), (await win.webContents.capturePage()).toPNG()); },
-      key: async (keyCode, modifiers = []) => { for (const type of ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode, modifiers }); await wait(120); },
+      key: async (keyCode, modifiers = []) => { for (const type of keyCode === 'Enter' ? ['keyDown', 'char', 'keyUp'] : ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode, modifiers }); await wait(120); },
       until: async (code, ms = 6e5) => { const end = Date.now() + ms; while (Date.now() < end) { if (await win.webContents.executeJavaScript(`Boolean(${code})`)) return true; await wait(200); } throw new Error('Timed out: ' + code); },
     };
     await wait(400); await require(path.resolve(process.env.WHALE_STEPS))(tools); console.log('STEPS OK');

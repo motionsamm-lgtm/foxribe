@@ -10,6 +10,7 @@ const Model = require('./ui/model.js');
 const claude = require('./claude/access.js');
 const Cuts = require('./claude/cuts.js');
 const Storage = require('./storage.js');
+const Folders = require('./folders.js');
 const connect = require('./claude/connect.js');
 
 // Running from source (Whale v2): keep data apart from the installed app, which stays untouched.
@@ -374,11 +375,11 @@ async function inTurn(run, report, work) {
 let current = null;     // the recording the window is working on
 ipcMain.handle('cancel-job', () => { if (current) stopRun(current); else claudeSource.stopTrims(); });
 
-ipcMain.handle('transcribe', async (event, { jobId, file, mode, people = 'one', language, speakers, speakerCount = -1, names = '' }) => {
+ipcMain.handle('transcribe', async (event, { jobId, file, mode, people = 'one', language, speakers, speakerCount = -1, names = '', folder = 'unsorted', by }) => {
   if (current) throw new Error('A recording is already being transcribed.');
   if ((speakerCount !== -1 && (!Number.isInteger(speakerCount) || speakerCount < 2 || speakerCount > 10)) ||
       !Number.isSafeInteger(jobId) || !modes.has(mode) || !['one', 'several'].includes(people) || !/^(auto|[a-z]{2,3})$/.test(language) ||
-      typeof names !== 'string' || names.length > 4000 || typeof file !== 'string' || !path.isAbsolute(file)) {
+      typeof names !== 'string' || names.length > 4000 || typeof folder !== 'string' || ![undefined, 'claude'].includes(by) || typeof file !== 'string' || !path.isAbsolute(file)) {
     throw new Error('Invalid transcription request.');
   }
   const stat = await fs.promises.stat(file).catch(() => null);
@@ -399,10 +400,12 @@ ipcMain.handle('transcribe', async (event, { jobId, file, mode, people = 'one', 
     if (!Array.isArray(result?.chunks) || typeof result.text !== 'string') throw new Error('The engine did not return a valid transcript.');
     Object.assign(result, { id, created: Date.now(), source: file, sourceFolder: path.basename(path.dirname(file)), names });
     const summary = { id, name: path.basename(file), created: result.created, sourceFolder: result.sourceFolder, duration: result.duration,
-      language: result.language, mode, people };
+      language: result.language, mode, people, ...(by ? { by } : {}) };
     await fs.promises.mkdir(directory, { recursive: true });
     await fs.promises.writeFile(path.join(directory, 'result.json'), JSON.stringify(result), { flag: 'wx' });
     await fs.promises.writeFile(path.join(directory, 'summary.json'), JSON.stringify(summary), { flag: 'wx' });
+    // Only where it is shown. The transcript is safe already, so a problem here is no reason to fail.
+    await folders.move([id], folder).catch(() => folders.move([id], 'unsorted')).catch(error => console.warn('The folder was not saved:', error.message));
     return summary;
   } catch (error) {
     // Only this run's own new folder, which holds no finished transcript.
@@ -413,6 +416,24 @@ ipcMain.handle('transcribe', async (event, { jobId, file, mode, people = 'one', 
     current = null;
   }
 });
+
+// ---- Folders: where a transcript is shown. See folders.js. ---------------------------------------
+const folders = Folders({ file: () => inData('folders.json'), write: writeAtomically, warn: text => console.warn(text) });
+const folderActions = {
+  create: ({ name }) => folders.create(name), rename: ({ id, name }) => folders.rename(id, name), reorder: ({ id, before }) => folders.reorder(id, before),
+  show: ({ id, open }) => folders.show(id, open), move: ({ ids, folder }) => moveTranscripts(ids, folder), putBack: ({ places }) => folders.putBack(places),
+  remove: ({ id }) => folders.remove(id), restore: ({ gone }) => folders.restore(gone)
+};
+ipcMain.handle('folders', async (_, request) => {
+  if (request && !Object.hasOwn(folderActions, request.action)) throw new Error('Invalid request.');
+  const result = request ? await folderActions[request.action](request) : null;
+  return { result, state: await folders.get() };
+});
+async function moveTranscripts(ids, folder) {
+  const items = new Map((await listTranscripts()).map(item => [item.id, item]));
+  if (!Array.isArray(ids) || !ids.every(id => items.has(id))) throw Object.assign(new Error('There is no transcript with this id.'), { forClaude: true });
+  return folders.move(ids, folder, id => folders.of(items.get(id)));
+}
 
 // ---- Names lists --------------------------------------------------------------------------------
 const namesFile = () => inData('names.json');
@@ -516,6 +537,7 @@ async function listTranscripts() {
       if (error.code === 'ENOENT') continue;
       throw error;
     }
+    const found = [];
     for (const entry of entries) {
       const extension = path.extname(entry.name).toLowerCase();
       if (entry.isFile() && ['.txt', '.srt'].includes(extension)) {
@@ -524,17 +546,18 @@ async function listTranscripts() {
         legacy.get(base)[extension] ??= path.join(root, entry.name);
         continue;
       }
-      if (!entry.isDirectory() || results.has(entry.name)) continue;
+      if (entry.isDirectory() && !results.has(entry.name)) found.push(entry.name);
+    }
+    const look = async name => {
       try {
-        const summary = JSON.parse(await fs.promises.readFile(path.join(root, entry.name, 'summary.json'), 'utf8'));
-        if (summary.id === entry.name && typeof summary.name === 'string') {
-          const edited = await fs.promises.stat(path.join(ownRoot(), entry.name, 'edits.json')).catch(() => null);
-          results.set(entry.name, { ...summary, edited: Boolean(edited) });
-        }
+        const [text, edited] = await Promise.all([fs.promises.readFile(path.join(root, name, 'summary.json'), 'utf8'), fs.promises.stat(path.join(ownRoot(), name, 'edits.json')).catch(() => null)]);
+        const summary = JSON.parse(text);
+        if (summary.id === name && typeof summary.name === 'string') results.set(name, { ...summary, edited: Boolean(edited) });
       } catch (error) {
         if (error.code !== 'ENOENT') console.warn('Could not load transcript summary:', error.message);
       }
-    }
+    };
+    for (let i = 0; i < found.length; i += 40) await Promise.all(found.slice(i, i + 40).map(look));
   }
   for (const [base, sources] of legacy) {
     try {
@@ -610,6 +633,10 @@ const claudePicks = async id => {
 let claudeServer = null;
 const claudeSource = {
   list: listTranscripts,
+  async folders() { const state = await folders.get(); return { ...state, of: folders.of }; },
+  async move(ids, folder) {
+    const before = await moveTranscripts(ids, folder); if (win && !win.isDestroyed()) win.webContents.send('folders-changed', { before, folder });
+  },
   async read(id) {
     const known = (await listTranscripts()).find(item => item.id === id);
     if (!known) throw Object.assign(new Error('There is no transcript with this id.'), { forClaude: true });

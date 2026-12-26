@@ -8,7 +8,8 @@ const result = { chunks: [
 const lines = M.fromResult(result), before = JSON.stringify(lines), spots = M.spots(lines);
 const id = '11111111-2222-3333-4444-555555555555', folder = fs.mkdtempSync(path.join(os.tmpdir(), 'whale-claude-')), file = path.join(folder, 'connection.json');
 let saved = {}, changes = 0, started = 0; const start = async () => { started++; return []; };
-const source = { list: async () => [{ id, name: 'Boat trip.wav', created: 0, duration: 8 }], read: async x => { if (x !== id) throw Object.assign(new Error('There is no transcript with this id.'), { forClaude: true }); return { name: 'Boat trip.wav', lines }; },
+const folders = [{ id: 'f1', name: 'Harbour film' }, { id: 'claude', name: 'Claude' }, { id: 'unsorted', name: 'Unsorted' }]; let place = 'unsorted', asked;
+const source = { folders: async () => ({ folders, of: () => place }), move: async (ids, to) => { if (ids.some(x => x !== id)) throw Object.assign(new Error('There is no transcript with this id.'), { forClaude: true }); place = to; }, list: async () => [{ id, name: 'Boat trip.wav', created: 0, duration: 8 }], read: async x => { if (x !== id) throw Object.assign(new Error('There is no transcript with this id.'), { forClaude: true }); return { name: 'Boat trip.wav', lines }; },
   picks: async () => saved, savePicks: async (_, p) => { saved = p; }, changed: () => changes++, timed: async x => source.read(x), transcribe: start, export: start, cutList: start, trim: start, cancel: start };
 
 (async () => {
@@ -26,7 +27,7 @@ const source = { list: async () => [{ id, name: 'Boat trip.wav', created: 0, dur
   const call = async (name, args) => { const m = await rpc('tools/call', { name, arguments: args }); return m.error ? { refused: m.error.message } : m.result.isError ? { refused: m.result.content[0].text } : { text: m.result.content[0].text }; };
   const hello = await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '1' } }); assert.equal(hello.result.protocolVersion, '2025-06-18');
   bridge.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
-  assert.deepEqual((await rpc('tools/list')).result.tools.map(t => t.name), ['list_transcripts', 'read_transcript', 'transcribe', 'jobs', 'cancel_job', 'read_words', 'search_transcripts', 'export_transcript', 'cut_list', 'make_trim', 'suggest_answers']);
+  assert.deepEqual((await rpc('tools/list')).result.tools.map(t => t.name), ['list_transcripts', 'read_transcript', 'transcribe', 'jobs', 'cancel_job', 'read_words', 'search_transcripts', 'export_transcript', 'cut_list', 'make_trim', 'suggest_answers', 'list_folders', 'move_transcripts']);
   assert.match((await call('list_transcripts', {})).text, /Boat trip/); assert.match((await call('list_transcripts', { search: 'zzz' })).text, /No transcript/); assert.match((await call('read_transcript', { id })).text, /part 1 of 1\. 6 doubtful spots/);
 
   // A normal answer
@@ -52,6 +53,13 @@ const source = { list: async () => [{ id, name: 'Boat trip.wav', created: 0, dur
   for (const [name, args] of [['transcribe', { paths: [] }], ['transcribe', { paths: ['C:/a.wav'], people: 'x' }], ['transcribe', { paths: ['C:/a.wav'], speakers: 1 }], ['transcribe', { paths: ['C:/a.wav'], language: '--x' }], ['transcribe', { paths: ['C:/a.wav'], outdir: 'C:/' }], ['export_transcript', { id, formats: ['exe'] }],
     ['cut_list', { id, add: [{ first: 0, last: 1, text: 'x' }] }], ['make_trim', { id, plan: '../../x', approved: [1] }], ['make_trim', { id, plan: 'abcdefgh', approved: [] }], ['cancel_job', { job: 'x', all: true }]]) assert((await call(name, args)).refused, name + JSON.stringify(args));
   assert.equal(started, 0);
+
+  // Folders: list, choose, move. No way to make, rename or delete one, and no way to a folder that is not there.
+  assert.equal((await call('list_folders', {})).text, 'Harbour film  (0 transcripts)\nClaude  (0 transcripts)\nUnsorted  (1 transcript)');
+  assert.match((await call('move_transcripts', { ids: [id], folder: 'harbour FILM' })).text, /^1 transcript is now in "Harbour film"/); assert.equal(place, 'f1'); assert.match((await call('list_transcripts', { folder: 'Harbour film' })).text, /folder "Harbour film"/); assert.match((await call('list_transcripts', { folder: 'Claude' })).text, /empty/);
+  for (const [name, args] of [['move_transcripts', { ids: [id], folder: 'New one' }], ['move_transcripts', { ids: ['../x'], folder: 'Claude' }], ['move_transcripts', { ids: [], folder: 'Claude' }], ['move_transcripts', { ids: [id], folder: 'Claude', delete: true }], ['transcribe', { paths: ['C:/a.wav'], folder: 'nope' }], ['list_folders', { remove: 'f1' }], ['delete_folder', { folder: 'f1' }], ['create_folder', { name: 'x' }], ['rename_folder', { folder: 'f1', name: 'x' }]]) assert((await call(name, args)).refused, name + JSON.stringify(args));
+  assert.equal(place, 'f1'); assert.equal(started, 0); const real = source.transcribe; source.transcribe = async (p, options) => { asked = options.folder; return [{ key: 't1', name: 'a.wav' }]; };
+  assert.match((await call('transcribe', { paths: ['C:/a.wav'] })).text, /folder "Claude"/); assert.equal(asked, 'claude'); await call('transcribe', { paths: ['C:/a.wav'], folder: 'Harbour film' }); assert.equal(asked, 'f1'); source.transcribe = real;
 
   // Straight to the pipe, without the bridge
   const { pipe, key } = JSON.parse(fs.readFileSync(file, 'utf8'));

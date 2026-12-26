@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('transcriber', {
   onCloseBlocked: listen('close-blocked'),
   listTranscripts: call('list-transcripts'),
   readTranscript: call('read-transcript'),
+  folders: call('folders'),
+  onFoldersChanged: listen('folders-changed'),
   linkRecording: call('link-recording'),
   saveEdits: call('save-edits'),
   measureTimes: call('measure-times'),

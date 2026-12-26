@@ -1,0 +1,29 @@
+/* <fox-select>, the app's own dropdown. Colours come from the theme. */
+fox-select { display: block; min-width: 0; }
+.fox-field { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 36px; padding: 7px 9px 7px 11px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font-size: 14px; font-weight: 400; text-align: left; cursor: pointer; transition: border-color .12s, box-shadow .12s; }
+.fox-field:hover:not(:disabled) { border-color: color-mix(in oklab, var(--line) 55%, var(--muted)); background: var(--surface); }
+.fox-field:focus-visible, fox-select[open] > .fox-field { outline: none; border-color: color-mix(in oklab, var(--accent) 70%, var(--line)); box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 24%, transparent); }
+.fox-field:active:not(:disabled) { transform: none; } .fox-field:disabled { opacity: .5; cursor: default; }
+.fox-value { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fox-field svg, .fox-panel svg { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.fox-field svg { color: var(--muted); transition: transform .14s cubic-bezier(.2, .7, .2, 1); } fox-select[open] > .fox-field svg { transform: rotate(180deg); }
+
+.fox-panel { position: fixed; inset: auto; margin: 0; padding: 0; width: max-content; max-width: min(380px, calc(100vw - 16px)); overflow: hidden; border: 1px solid color-mix(in oklab, var(--line) 80%, transparent); border-radius: 14px; background: color-mix(in oklab, var(--surface) 86%, var(--raised)); color: var(--text); font-size: 14px; font-weight: 400; line-height: 1.35; text-align: left; user-select: none; box-shadow: 0 2px 6px rgb(0 0 0 / .10), 0 16px 40px -8px rgb(0 0 0 / .38); }
+[data-theme="paper"] .fox-panel { background: var(--surface); box-shadow: 0 2px 6px rgb(70 50 20 / .07), 0 16px 40px -8px rgb(70 50 20 / .26); }
+.fox-panel:popover-open { display: flex; flex-direction: column; animation: fox-in .13s cubic-bezier(.2, .7, .2, 1); } .fox-panel[data-side=up]:popover-open { animation-name: fox-in-up; }
+@keyframes fox-in { from { opacity: 0; transform: translateY(-5px); } } @keyframes fox-in-up { from { opacity: 0; transform: translateY(5px); } }
+.fox-search { flex: none; display: flex; align-items: center; gap: 9px; padding: 4px 14px; border-bottom: 1px solid color-mix(in oklab, var(--line) 70%, transparent); color: var(--muted); }
+.fox-panel .fox-search input { flex: 1; width: 100%; min-height: 40px; padding: 0; border: 0; border-radius: 0; background: none; color: var(--text); font-size: 14px; outline: none; } .fox-search input::placeholder { color: var(--muted); }
+.fox-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 6px; }
+.fox-list::-webkit-scrollbar { width: 10px; } .fox-list::-webkit-scrollbar-button { display: none; } .fox-list::-webkit-scrollbar-track { background: none; margin: 6px 0; } .fox-list::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 6px; background: color-mix(in oklab, var(--muted) 45%, transparent) padding-box; }
+.fox-head { padding: 12px 10px 5px; color: var(--muted); font-size: 12px; font-weight: 600; }
+.fox-option { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 7px 10px; border-radius: 9px; cursor: pointer; }
+.fox-option.active { background: color-mix(in oklab, var(--text) 8%, transparent); }
+.fox-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .fox-option[aria-selected=true] .fox-label { font-weight: 600; }
+.fox-note { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fox-tag { flex: none; margin-left: auto; padding: 2px 7px; border-radius: 6px; background: color-mix(in oklab, var(--text) 7%, transparent); color: var(--muted); font-size: 11.5px; font-weight: 500; }
+.fox-panel .fox-tick { margin-left: auto; color: var(--accent); stroke-width: 2.2; visibility: hidden; } .fox-tag + .fox-tick { margin-left: 0; } .fox-option[aria-selected=true] .fox-tick { visibility: visible; }
+.fox-foot { margin-top: 6px; padding-top: 6px; border-top: 1px solid color-mix(in oklab, var(--line) 70%, transparent); } .fox-foot[hidden] { display: none; } .fox-foot .fox-tick { display: none; }
+.fox-none { margin: 0; padding: 4px 16px 18px; color: var(--muted); } .fox-none[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .fox-panel:popover-open { animation: none; } .fox-field, .fox-field svg { transition: none; } }
+@media (forced-colors: active) { .fox-option.active { outline: 2px solid; outline-offset: -2px; } .fox-field:focus-visible { outline: 2px solid; } }
