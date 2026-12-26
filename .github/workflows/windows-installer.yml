@@ -66,6 +66,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p logs; for s in "folders 500" "select 24" "report 24"; do set -- $s; echo "== $1"; sh bench/run_ui.sh bench/steps_$1.js $2 2>&1 | tee "logs/$1.log" | tail -25; grep -q 'STEPS OK' "logs/$1.log"; done
+          sh bench/run_bugs.sh
 
       - name: Build installer
         shell: pwsh

@@ -6,7 +6,10 @@ module.exports = async ({ js, shot, key, win, wait, until }) => {
   const click = async (x, y) => { for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) win.webContents.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 }); await wait(180); };
   const press = async id => { const p = await js(`const r = $('${id}').button.getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]`); await click(...p); };
   const at = id => js(`const s = $('${id}'), a = s.list.querySelector('.active'), r = s.panel.getBoundingClientRect(); return { open: s.isOpen, value: s.value, active: a && a.querySelector('.fox-label').textContent, side: s.panel.dataset.side, inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, focus: s.contains(document.activeElement), said: (s.box || s.button).getAttribute('aria-activedescendant'), expanded: s.button.getAttribute('aria-expanded') }`);
-  const type = async text => { await win.webContents.insertText(text); await wait(100); };
+  const type = async text => {          // a slow computer needs longer; wait for the text itself
+    win.webContents.focus(); await wait(60); await win.webContents.insertText(text); const there = () => js(`const e = document.activeElement; return typeof e?.value === 'string' && e.tagName === 'INPUT' ? e.value.endsWith(${JSON.stringify(text)}) : true`);
+    for (let i = 0; i < 50 && !await there(); i++) await wait(60); await wait(120);
+  };
 
   // Language: mouse, order, search in English, in the language itself, and by another name
   await press('language'); let s = await at('language'); assert(s.open && s.inside && s.focus && s.said && s.expanded === 'true', JSON.stringify(s)); assert.equal(s.active, 'Detect automatically');

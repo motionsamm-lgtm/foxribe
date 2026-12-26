@@ -99,6 +99,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           for s in "folders 500" "select 24" "report 24"; do set -- $s; echo "== $1"; sh bench/run_ui.sh bench/steps_$1.js $2 2>&1 | tee "$RUNNER_TEMP/$1.log" | tail -25; grep -q 'STEPS OK' "$RUNNER_TEMP/$1.log"; done
+          sh bench/run_bugs.sh
       - name: Menu bar, shortcuts, closing and quitting
         if: ${{ !cancelled() }}
         env:
