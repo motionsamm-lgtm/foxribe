@@ -3,6 +3,7 @@ const { app, dialog, BrowserWindow } = require('electron'), fs = require('fs'), 
 process.env.WHALE_HIDDEN ??= '1';
 const root = path.join(__dirname, '..'), shots = path.join(root, 'logs/shots'); fs.mkdirSync(shots, { recursive: true });
 const picks = []; dialog.showOpenDialog = async () => { const p = picks.shift(); return p ? { canceled: false, filePaths: [].concat(p) } : { canceled: true, filePaths: [] }; };
+const opened = []; require('electron').shell.openExternal = async url => { opened.push(url); };      // nothing opens in a real browser
 const saves = []; dialog.showSaveDialog = async () => { const p = saves.shift(); return p ? { canceled: false, filePath: p } : { canceled: true }; };
 app.setAppPath(root); app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
 require('../main.js');
@@ -15,7 +16,7 @@ app.whenReady().then(async () => {
     win.webContents.on('render-process-gone', (_, d) => console.log('RENDERER GONE', d.reason));
     await new Promise(r => win.webContents.isLoading() ? win.webContents.once('did-finish-load', r) : r());
     const tools = {
-      win, wait, picks, saves, root,
+      win, wait, picks, saves, opened, root,
       js: code => win.webContents.executeJavaScript(`(async()=>{${code}})()`, true),
       shot: async name => { await wait(350); fs.writeFileSync(path.join(shots, name + '.png'), (await win.webContents.capturePage()).toPNG()); },
       key: async (keyCode, modifiers = []) => { for (const type of keyCode === 'Enter' ? ['keyDown', 'char', 'keyUp'] : ['keyDown', 'keyUp']) win.webContents.sendInputEvent({ type, keyCode, modifiers }); await wait(120); },

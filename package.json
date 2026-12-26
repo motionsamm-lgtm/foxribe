@@ -34,6 +34,7 @@
       "preload.js",
       "storage.js",
       "folders.js",
+      "report.js",
       "index.html",
       "renderer.js",
       "styles.css",

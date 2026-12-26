@@ -53,7 +53,7 @@ function buildMenu(ask) {
     { label: 'Edit', submenu: [item('Undo', 'Cmd+Z', 'undo'), item('Redo', 'Shift+Cmd+Z', 'redo'), { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }, { type: 'separator' }, item('Find…', 'Cmd+F', 'find')] },
     { label: 'View', submenu: [{ role: 'togglefullscreen' }] },
     { role: 'windowMenu' },
-    { role: 'help', submenu: [{ label: 'Foxribe on the Web', click: () => shell.openExternal('https://motionsamm-lgtm.github.io/foxribe/') }, { label: 'Report a Problem', click: () => shell.openExternal(`https://github.com/${REPO}/issues`) },
+    { role: 'help', submenu: [{ label: 'Foxribe on the Web', click: () => shell.openExternal('https://motionsamm-lgtm.github.io/foxribe/') }, item('Report a Bug…', undefined, 'report'),
       { type: 'separator' }, { label: 'Show Log in Finder', click: () => shell.showItemInFolder(logFile()) }] }
   ]));
 }

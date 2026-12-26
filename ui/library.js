@@ -155,6 +155,6 @@ const Library = (() => {
     catch (error) { toast('Saved transcripts could not be listed. ' + plain(error)); }
     draw();
   }
-  return { start, load, draw, item: id => items.find(x => x.id === id), mark(id) { openId = id; marks(); }, get state() { return state; }, show: id => ask('show', { id, open: true }).catch(tell), nameFolder,
+  return { start, load, draw, menu, item: id => items.find(x => x.id === id), mark(id) { openId = id; marks(); }, get state() { return state; }, show: id => ask('show', { id, open: true }).catch(tell), nameFolder,
     moveMenu(id, place) { const item = items.find(x => x.id === id); if (item) menu([{ head: 'Move to' }, ...moveRows([id], folderOf(item))], place, place); } };
 })();

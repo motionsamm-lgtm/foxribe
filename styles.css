@@ -71,6 +71,9 @@ main { background: var(--canvas); border-top-left-radius: 14px; min-width: 0; mi
 .context .fox-list { min-width: 190px; max-height: min(420px, calc(100vh - 16px)); } .context .fox-option { width: 100%; min-height: 34px; justify-content: flex-start; border: 0; background: none; font-weight: 450; } .context .fox-option:focus { outline: none; background: color-mix(in oklab, var(--text) 8%, transparent); } .context .fox-option:active { transform: none; } .context .fox-option.danger { color: var(--danger); }
 .context-line { height: 1px; margin: 6px 4px; background: color-mix(in oklab, var(--line) 70%, transparent); }
 .drag-ghost { position: fixed; left: 0; top: -100px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 7px 12px; border-radius: 9px; background: var(--raised); color: var(--text); font-weight: 550; }
+#reportDialog { width: min(660px, calc(100vw - 40px)); } #reportDialog .notice { margin: 0 24px 12px; }
+.report-body { display: grid; gap: 14px; } .report-body > label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; } .report-body textarea { color: var(--text); font-size: 14px; resize: vertical; min-height: 66px; } .report-body fox-select { max-width: 300px; }
+.report-public { padding: 10px 13px; border-radius: 10px; background: color-mix(in oklab, var(--accent) 11%, transparent); font-size: 13.5px; } .report-shown b { font-size: 13px; font-weight: 550; } .report-shown pre { max-height: 180px; margin: 7px 0 0; padding: 12px 14px; overflow: auto; border-radius: 10px; background: var(--side); font: 12.5px/1.55 var(--mono, ui-monospace, Consolas, monospace); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .small-dialog { width: min(400px, calc(100vw - 40px)); overflow: visible; } .small-dialog .notice { margin: 10px 0 0; }
 .sidebar-foot { display: grid; } .sidebar-foot button { justify-content: flex-start; border-color: transparent; background: none; color: var(--muted); padding: 0 10px; } .sidebar-foot button:hover { color: var(--text); }
 ::-webkit-scrollbar { width: 11px; height: 11px; } ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 6px; border: 3px solid transparent; background-clip: padding-box; } ::-webkit-scrollbar-thumb:hover { background-color: var(--muted); }
@@ -101,7 +104,7 @@ main { background: var(--canvas); border-top-left-radius: 14px; min-width: 0; mi
 .queue-block { display: grid; gap: 6px; margin-top: 4px; }
 .queue-head { display: flex; justify-content: space-between; align-items: center; min-height: 34px; } .queue-head h2 { font-size: 16px; font-weight: 600; }
 .job { padding: 11px 0; border-top: 1px solid var(--line); display: grid; gap: 10px; }
-.job-head { display: flex; align-items: center; gap: 12px; min-height: 30px; }
+.job-head { display: flex; align-items: center; gap: 12px; min-height: 30px; flex-wrap: wrap; }
 .job-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
 .job-people { color: var(--muted); font-size: 13px; white-space: nowrap; }
 .job-switch { display: inline-flex; padding: 3px; gap: 2px; border-radius: 9px; background: var(--side); flex: none; } .job-switch button { padding: 4px 11px; border: 0; border-radius: 7px; background: none; color: var(--muted); font-size: 13px; }
@@ -162,7 +165,7 @@ kbd { font: inherit; font-size: 11px; opacity: .65; }
 /* Dialogs */
 dialog { width: min(640px, calc(100vw - 40px)); max-height: min(720px, calc(100vh - 50px)); padding: 0; border: 1px solid var(--line); border-radius: 16px; background: var(--canvas); color: var(--text); box-shadow: 0 30px 80px rgb(0 0 0 / .45); }
 dialog[open] { display: grid; animation: rise .22s var(--ease); } dialog::backdrop { background: rgb(0 0 0 / .5); }
-dialog form { display: flex; flex-direction: column; min-height: 0; max-height: inherit; }
+dialog form { display: flex; flex-direction: column; min-height: 0; max-height: min(718px, calc(100vh - 52px)); }
 dialog header { display: flex; justify-content: space-between; align-items: center; padding: 16px 16px 10px 24px; } dialog h2 { font-size: 19px; font-weight: 600; letter-spacing: -.012em; }
 .dialog-body { padding: 4px 24px 24px; overflow-y: auto; } dialog h3 { margin: 20px 0 9px; font-size: 14px; font-weight: 600; } .dialog-body > h3:first-child { margin-top: 4px; }
 dialog footer { display: flex; align-items: center; gap: 8px; padding: 14px 24px; border-top: 1px solid var(--line); }

@@ -105,7 +105,7 @@ function requestUpdateCheck(manual = false) {
   if (updateCheckInFlight) return updateCheckInFlight;
   updateCheckInFlight = autoUpdater.checkForUpdates()
     .catch(error => {
-      console.warn('Automatic update check failed:', error.message);
+      console.warn('Automatic update check failed:', error.message); noteError('Updates', error);
       if (updateCheckIsManual) sendUpdateStatus('error', { manual: true });
       return null;
     })
@@ -142,6 +142,36 @@ function startAutomaticUpdates() {
   setTimeout(() => requestUpdateCheck(false), 12000);
   setInterval(() => requestUpdateCheck(false), 4 * 60 * 60 * 1000);
 }
+
+// ---- Report a bug: see report.js. Errors are kept as safe lines only; nothing is sent by the app itself. ----------------
+const Report = require('./report');
+let recentErrors;
+const errorsKept = () => recentErrors ??= new Report.Recent({ file: path.join(app.getPath('userData'), 'recent-errors.json'), root: __dirname });
+const noteError = (where, error, more) => errorsKept().note(where, error, more);
+const areas = { transcribe: 'Transcribing', setup: 'Models', 'read-transcript': 'Opening a transcript', 'save-edits': 'Saving edits', 'export-files': 'Export', 'measure-times': 'Word times', 'link-recording': 'Playback file', folders: 'Folders', 'save-names': 'Names lists', 'claude-connect': 'Claude connection', 'claude-access': 'Claude', 'save-settings': 'Settings', storage: 'Data folder' };
+const plainHandle = ipcMain.handle.bind(ipcMain);
+ipcMain.handle = (channel, run) => plainHandle(channel, async (event, value) => {
+  try { return await run(event, value); }
+  catch (error) { if (!error?.forClaude && !error?.cancelled) noteError(areas[channel] || (channel.startsWith('trim') ? 'Trim' : 'Foxribe'), error, channel === 'transcribe' && modes.has(value?.mode) ? value.mode : ''); throw error; }
+});
+ipcMain.on('note-error', (_, error) => noteError('Window', String(error).slice(0, 4000)));
+app.on('render-process-gone', (_, contents, { reason, exitCode }) => { if (reason !== 'clean-exit') noteError('Window stopped', `0x${(exitCode >>> 0).toString(16).padStart(8, '0')}`); });
+const modeNames = { whale: 'Best', dolphin: 'Balanced', cheetah: 'Fast' };
+async function reportDetails({ mode, people } = {}) {
+  const os = require('os'), gpu = await app.getGPUInfo('complete').catch(() => null), build = os.release().split('.').at(-1), memory = Math.round(os.totalmem() / 2 ** 30);
+  const system = mac ? `macOS ${process.getSystemVersion()}, ${process.arch}` : `Windows ${Number(build) >= 22000 ? 11 : 10} (${build}), ${process.arch}`;
+  const card = Report.cardName(gpu?.auxAttributes?.glRenderer) + (setup.card && setup.memory ? `, ${Math.round(setup.memory / 2 ** 30)} GB` : setup.card ? '' : ', not used');
+  return Report.details({ version: app.getVersion(), system: `${system}, ${memory} GB of memory`, card, mode: `${modeNames[mode] || 'not known'}, ${people === 'several' ? 'several people' : 'one voice'}`, errors: errorsKept().list() });
+}
+// The window shows the result and asks to open it. The address is made here again, so the window cannot open anything else.
+plainHandle('report', async (_, { action, what, steps, part, mode, people } = {}) => {
+  if (action === 'security') return shell.openExternal(`${Report.PLACE}/security/advisories/new`);
+  if (action === 'web') return shell.openExternal('https://motionsamm-lgtm.github.io/foxribe/');
+  const [list, names] = await Promise.all([listTranscripts().catch(() => []), readNames().catch(() => [])]);
+  const made = Report.make({ what: String(what || '').slice(0, 20000), steps: String(steps || '').slice(0, 20000), part, details: await reportDetails({ mode, people }), secrets: { recordings: list.map(x => x.name), names: names.flatMap(l => [l.name, ...l.terms]).filter(Boolean) } });
+  if (action === 'open') { if (made.problem) throw new Error(made.problem); await shell.openExternal(made.url); }
+  return { title: made.title, text: made.text, problem: made.problem };
+});
 
 ipcMain.handle('check-for-updates', () => requestUpdateCheck(true));
 ipcMain.handle('open-update', (_, url) => { if (mac && /^https:\/\/github\.com\/motionsamm-lgtm\/foxribe\/releases\/tag\/mac-v[\w.-]+$/.test(url)) return shell.openExternal(url); });
@@ -238,7 +268,7 @@ function runEngine(args, onMessage = () => {}) {
     child.once('close', code => {
       consume(pending);
       if (run.cancelled) return reject(Object.assign(new Error('Cancelled.'), { cancelled: true }));
-      if (code !== 0) return reject(new Error(stderr.trim().split('\n').at(-1) || 'Transcription failed.'));
+      if (code !== 0) return reject(Object.assign(new Error(stderr.trim().split('\n').at(-1) || 'Transcription failed.'), { trace: stderr, ...(code > 255 ? { code: '0x' + code.toString(16).toUpperCase().padStart(8, '0') } : {}) }));
       resolve(result);
     });
   });
@@ -256,7 +286,9 @@ const setup = { parts: null, card: true, memory: 0, free: 0, drive: '', queue: [
 const setupStatus = () => { const { parts, card, memory, free, drive, queue, state, error, progress } = setup; return { parts, card, memory, free, drive, queue, state, error, progress }; };
 const waiting = new Set();      // transcriptions that wait for a download
 
+let setupError = '';
 function sendSetup() {
+  if (setup.state === 'failed' && setup.error !== setupError) noteError('Models', setup.error); setupError = setup.state === 'failed' ? setup.error : '';
   if (win && !win.isDestroyed()) win.webContents.send('setup-status', setupStatus());
   for (const check of [...waiting]) check();
 }

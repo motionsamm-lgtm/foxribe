@@ -46,5 +46,7 @@ contextBridge.exposeInMainWorld('transcriber', {
   onAppUpdate: listen('app-update-status'),
   mac: process.platform === 'darwin',
   openUpdate: call('open-update'),
+  report: call('report'),
+  noteError: error => ipcRenderer.send('note-error', error),
   onMenu: listen('menu')
 });

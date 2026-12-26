@@ -27,6 +27,10 @@ function toast(message, action) {
   box.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(() => box.classList.remove('show'), action ? 7000 : 3200);
 }
 
+// An error that is not the user's own mistake can be reported right there.
+const problem = (message, part) => toast(message, { label: 'Report', run: () => openReport(part) });
+addEventListener('error', e => api.noteError(e.error?.stack || e.message)); addEventListener('unhandledrejection', e => api.noteError(e.reason?.stack || String(e.reason)));
+
 // ---- Themes ---------------------------------------------------------------------------------------
 const THEMES = window.WHALE_THEMES = [['system', api.mac ? 'Follow macOS' : 'Follow Windows'], ['midnight', 'Midnight'], ['paper', 'Paper'], ['deepsea', 'Deep Sea'], ['ember', 'Ember'], ['mono', 'Mono'], ['violet', 'Violet Night']];
 const lightWindows = matchMedia('(prefers-color-scheme: light)');
@@ -94,7 +98,7 @@ async function openTranscript(id) {
   if (current?.id === id) return;
   reader.finishEdit(true); await flushSave();
   let result;
-  try { result = await api.readTranscript(id); } catch (error) { return toast('This transcript could not be opened. ' + plain(error)); }
+  try { result = await api.readTranscript(id); } catch (error) { return problem('This transcript could not be opened. ' + plain(error), 'Reading and editing'); }
   if (ticket !== opening) return;      // something else was opened meanwhile
   const item = Library.item(id);
   current = { id, session: ticket, name: item?.name || 'Transcript', result, edited: Boolean(result.edits) };
@@ -111,7 +115,7 @@ function setPlayer(source) {
 $('linkRecording').onclick = async () => {
   const id = current.id; $('linkRecording').disabled = true; $('noPlayerText').textContent = 'Preparing playback…';
   try { const source = await api.linkRecording(id); if (current?.id === id) setPlayer(source); }
-  catch (error) { if (current?.id === id) { setPlayer(null); toast('That file could not be used. ' + plain(error)); } }
+  catch (error) { if (current?.id === id) { setPlayer(null); problem('That file could not be used. ' + plain(error), 'Playback'); } }
 };
 
 // ---- Autosave ----
@@ -171,7 +175,7 @@ $('openNames').onclick = () => openNames($('namesList').value);
 $('namesForm').onsubmit = async e => {
   e.preventDefault(); const next = draft.filter(l => l.name.trim() || l.terms.length).map(l => ({ ...l, name: l.name.trim() || 'Untitled', terms: [...new Set(l.terms)] }));
   try { await api.saveNames(next); lists = next; fillNames(next.some(l => l.id === draftId) && !$('namesList').value ? draftId : $('namesList').value); store.set('namesList', $('namesList').value); $('namesDialog').close(); toast('Names lists saved.'); }
-  catch (error) { toast('The lists could not be saved. ' + plain(error)); }
+  catch (error) { problem('The lists could not be saved. ' + plain(error), 'Something else'); }
 };
 
 // ---- First-run downloads ---------------------------------------------------------------------------
@@ -184,7 +188,7 @@ function drawSetup(status) {
   const left = (queue || []).filter(p => parts?.[p] && !parts[p].ready), size = left.reduce((n, p) => n + parts[p].size - (parts[p].held || 0), 0), room = left.reduce((n, p) => n + (parts[p].room || 0), 0);
   $('setupTitle').textContent = { ask: `Foxribe needs ${gb(size)} GB of speech models`, failed: 'The download stopped', paused: 'Download paused' }[state] || (ready ? 'Downloading the second model' : 'Getting Foxribe ready');
   $('setupAction').textContent = { ask: 'Download', failed: 'Try again', paused: 'Resume' }[state] || 'Pause'; $('setupAction').classList.toggle('primary', state === 'ask');
-  $('setupAction').onclick = () => api.setup(state === 'downloading' ? 'pause' : 'start').then(drawSetup);
+  $('setupReport').hidden = state !== 'failed'; $('setupAction').onclick = () => api.setup(state === 'downloading' ? 'pause' : 'start').then(drawSetup);
   const usable = ready ? ' You can already transcribe. Until this is done, Best works with one model and does not double-check.' : ' You can add files now; they start as soon as the speech model is here.';
   if (state === 'downloading' && progress) {
     const { label, note, done, total, speed, left: seconds } = progress;
@@ -250,6 +254,7 @@ function drawJob(job) {
   if (job.state === 'waiting') action('Remove', () => { job.state = 'cancelled'; tellClaude(job); jobs.splice(jobs.indexOf(job), 1); drawQueue(); });
   if (job.state === 'done') action('Open', () => openTranscript(job.result.id), 'small');
   if (job.state === 'failed' || job.state === 'cancelled') action('Try again', () => { Object.assign(job, { state: 'waiting', step: null, done: 0, error: null }); drawQueue(); work(); });
+  if (job.state === 'failed') action('Report', () => openReport('Transcribing', job.options));
   li.append(head);
   if (job.state === 'running') {
     const track = element('ol', undefined, 'steps'); job.bars = new Map();
@@ -359,14 +364,14 @@ $('more').onclick = () => {
 };
 async function openVersion(at) {
   const doc = current; await flushSave(); let lines;
-  try { lines = await api.readVersion({ id: doc.id, at }); } catch (error) { return toast('That version could not be read. ' + plain(error)); }
+  try { lines = await api.readVersion({ id: doc.id, at }); } catch (error) { return problem('That version could not be read. ' + plain(error), 'Reading and editing'); }
   if (current !== doc) return;
   doc.session = ++opening;             // what is on screen now becomes an earlier version too
   reader.apply(lines.map(line => ({ ...line, id: Model.newId() }))); toast('Earlier version opened.', { label: 'Undo', run: () => reader.undo() });
 }
 async function restoreOriginal() {
   await flushSave(); const doc = current;
-  try { await api.restoreOriginal(doc.id); } catch (error) { return toast('Could not go back to the original. ' + plain(error)); }
+  try { await api.restoreOriginal(doc.id); } catch (error) { return problem('Could not go back to the original. ' + plain(error), 'Reading and editing'); }
   reader.apply(Model.fromResult(doc.result)); clearTimeout(saveTimer); doc.dirty = false; doc.edited = false; const item = Library.item(doc.id); if (item) item.edited = false; Library.draw(); describe(); refreshTools();
   toast('Back to the original.', { label: 'Undo', run: () => reader.undo() });
 }
@@ -458,9 +463,9 @@ $('trimForm').onsubmit = async e => {
     t.job = key; $('trimCancel').hidden = false; let job;
     while ((job = await api.trimState(key)).state === 'running') { say(`${job.message}${job.done ? `, ${Math.round(job.done * 100)}%` : ''}${job.result?.xml ? '\nThe file for Premiere is already saved.' : ''}`); await new Promise(r => setTimeout(r, 500)); }
     if (job.state === 'cancelled') say(job.result?.xml ? `Saved: ${job.result.xml}\nThe check was stopped, so listen to it yourself.` : 'Cancelled.');
-    else if (job.state === 'failed') say(job.error, true);
+    else if (job.state === 'failed') { say(job.error, true); reportHere(box); }
     else { say(trimReport(job.result)); const b = element('button', 'Show the file', 'small'); b.type = 'button'; b.onclick = () => api.showTrim(key); box.append('\n', b); if (!$('trimDialog').open) toast('The trim is ready.', { label: 'Show', run: () => api.showTrim(key) }); }
-  } catch (error) { say(plain(error), true); }
+  } catch (error) { say(plain(error), true); reportHere(box); }
   finally { t.job = null; $('trimCancel').hidden = true; $('trimSave').disabled = !t.on.size; if (!$('trimDialog').open && trimming === t) trimming = null; }
 };
 function trimReport({ xml, before, after, skipped, check, uneven }) {
@@ -473,6 +478,27 @@ function trimReport({ xml, before, after, skipped, check, uneven }) {
 
 // ---- Settings and updates ----
 $('openSettings').onclick = () => $('settingsDialog').showModal();
+
+// ---- Help and "Report a bug". What is shown is made by the same code that makes the report. ------------------------
+const PARTS = ['Installing or updating', 'Downloading the models', 'Transcribing', 'Reading and editing', 'Folders and search', 'Playback', 'Export', 'Trim for Premiere', 'Claude', 'Something else'];
+let reportJob = {}, reportTimer, reportAt = 0;
+$('reportPart').options = PARTS.map(p => ({ value: p, label: p }));
+const reportNow = action => api.report({ action, what: $('reportWhat').value, steps: $('reportSteps').value, part: $('reportPart').value, mode: reportJob.mode || mode(), people: reportJob.people || people() });
+async function drawReport() { const mine = ++reportAt, made = await reportNow('show'); if (mine === reportAt) $('reportText').textContent = made.text.replace(/^(### .+)\n\n(?=\n|$)/gm, '$1\n\n(empty)\n'); return made; }
+function openReport(part = 'Something else', job = {}) { if ($('reportDialog').open) return; reportJob = job; $('reportPart').value = part; $('reportError').hidden = true; $('reportDialog').showModal(); drawReport(); }
+const reportHere = (box, part = 'Trim for Premiere') => { const b = element('button', 'Report a bug', 'small'); b.type = 'button'; b.onclick = () => openReport(part); box.append('\n', b); };
+const reportWrong = text => { $('reportError').textContent = text; $('reportError').hidden = !text; };
+$('reportForm').oninput = () => { reportWrong(''); clearTimeout(reportTimer); reportTimer = setTimeout(drawReport, 200); };
+$('reportPart').onchange = drawReport;
+$('reportForm').onsubmit = async e => {
+  e.preventDefault(); const made = await drawReport(); if (made.problem) return reportWrong(made.problem);
+  try { await reportNow('open'); $('reportDialog').close(); $('reportWhat').value = $('reportSteps').value = ''; toast('GitHub opens in your browser. Press Create there to send it.'); } catch (error) { reportWrong('GitHub could not be opened. ' + plain(error)); }
+};
+$('reportCopy').onclick = async () => { const made = await drawReport(); if (made.problem) return reportWrong(made.problem); await navigator.clipboard.writeText(`${made.title}\n\n${made.text}`); $('reportCopy').textContent = 'Copied'; setTimeout(() => { $('reportCopy').textContent = 'Copy report'; }, 1600); };
+$('reportSecurity').onclick = () => api.report({ action: 'security' });
+$('setupReport').onclick = () => openReport('Downloading the models');
+$('reportFromSettings').onclick = () => { $('settingsDialog').close(); openReport(); };
+$('openHelp').onclick = () => Library.menu([{ label: 'Report a bug…', run: () => openReport() }, { label: 'Report a security problem', run: () => api.report({ action: 'security' }) }, { line: true }, { label: 'Foxribe on the web', run: () => api.report({ action: 'web' }) }, { label: 'Check for updates', run: () => { $('settingsDialog').showModal(); $('checkUpdates').click(); } }], $('openHelp'), $('openHelp'));
 for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
 const setSize = px => document.documentElement.style.setProperty('--reading', px + 'px');
 $('textSize').value = store.get('textSize', 17); setSize($('textSize').value); $('textSize').oninput = e => { setSize(e.target.value); store.set('textSize', Number(e.target.value)); };
@@ -493,7 +519,7 @@ function drawLinks(links) {
   }
 }
 const copy = async (text, done) => { await navigator.clipboard.writeText(text); toast(done); };
-$('claudeOn').onchange = async e => { try { drawClaude(await api.claudeAccess(e.target.checked)); } catch (error) { e.target.checked = !e.target.checked; toast('Claude access could not be changed. ' + plain(error)); } };
+$('claudeOn').onchange = async e => { try { drawClaude(await api.claudeAccess(e.target.checked)); } catch (error) { e.target.checked = !e.target.checked; problem('Claude access could not be changed. ' + plain(error), 'Claude'); } };
 api.claudeAccess().then(drawClaude, () => {}); api.ready();
 api.onClaudeSuggestions(({ id, picks, count }) => {
   if (current?.id === id) { current.result.claude = picks; reader.setClaude(picks); }
@@ -512,6 +538,7 @@ api.onAppUpdate(({ state, version, percent, manual, url }) => {
 
 // ---- Mac menu bar ----
 api.onMenu(action => {
+  if (action === 'report') return openReport();
   const typing = document.activeElement?.matches('input, textarea, [contenteditable]'), dialog = document.querySelector('dialog[open]'), open = !$('readerView').hidden && !dialog;
   if (action === 'undo' || action === 'redo') { if (typing) document.execCommand(action); else if (open) reader[action](); }
   else if (action === 'find') { if (open) openFind(); }

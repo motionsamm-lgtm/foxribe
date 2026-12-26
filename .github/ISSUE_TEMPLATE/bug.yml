@@ -1,29 +1,31 @@
-name: Something is wrong
-description: Report a problem with Foxribe
+name: Report a bug
+description: Something in Foxribe does not work. Easiest from the app itself - Help, Report a bug.
 labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: "This page is public. Please leave out private recordings, transcripts and names."
+      value: "**This page is public.** Please leave out private recordings, transcripts, names and passwords. Only for errors and glitches in Foxribe. Found a security problem? Please use [the private form](https://github.com/motionsamm-lgtm/foxribe/security/advisories/new) instead."
   - type: textarea
     id: what
-    attributes: { label: What happened?, description: What did you do, what did you expect, and what did you see? Copy the message from the app if there was one. }
+    attributes:
+      label: What went wrong?
+      description: What did you see, and what did you expect?
     validations: { required: true }
-  - type: input
-    id: version
-    attributes: { label: Version of Foxribe, description: "Settings, Updates", placeholder: 0.3.1 }
-    validations: { required: true }
-  - type: dropdown
-    id: windows
-    attributes: { label: Windows, options: [Windows 11, Windows 10] }
-    validations: { required: true }
-  - type: input
-    id: card
-    attributes: { label: Graphics card and its memory, placeholder: NVIDIA RTX 3060 12 GB, or none }
-    validations: { required: true }
-  - type: dropdown
-    id: part
-    attributes: { label: Where?, options: [Installing, Downloading the models, Transcribing, Editing or exporting, Trim, Claude, Updating, Something else] }
   - type: textarea
-    id: file
-    attributes: { label: About the recording, description: "Type, length, language and number of speakers. Not the recording itself." }
+    id: steps
+    attributes:
+      label: What did you do just before?
+      description: Step by step, so it can be repeated.
+    validations: { required: true }
+  - type: input
+    id: part
+    attributes:
+      label: Where in Foxribe?
+      description: For example Transcribing, Export, Trim for Premiere
+    validations: { required: true }
+  - type: textarea
+    id: details
+    attributes:
+      label: Added by Foxribe
+      description: The app fills this in. Writing by hand? Your version (Settings, Updates), Windows or macOS version, and graphics card.
+    validations: { required: true }
