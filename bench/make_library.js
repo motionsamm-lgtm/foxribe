@@ -13,10 +13,11 @@ function make(root, many = 24, now = Date.now()) {
     fs.writeFileSync(path.join(folder, 'result.json'), JSON.stringify({ ...common, text: chunks.map(c => c.text).join(' '), chunks, source: 'C:\\Recordings\\' + name, names: '' }));
     fs.writeFileSync(path.join(folder, 'summary.json'), JSON.stringify({ ...common, name, ...(claude ? { by: 'claude' } : {}) }));
   }
-  // The three newest can be played: a hum that rises and falls (needs ffmpeg), and its waveform.
-  const { spawnSync } = require('child_process');
+  // The three newest can be played: a hum that rises and falls, and its waveform.
+  const rate = 8000, seconds = 70, wav = Buffer.alloc(44 + rate * seconds * 2); wav.write('RIFF', 0); wav.writeUInt32LE(wav.length - 8, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22); wav.writeUInt32LE(rate, 24); wav.writeUInt32LE(rate * 2, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(rate * seconds * 2, 40);
+  for (let i = 0; i < rate * seconds; i++) { const t = i / rate; wav.writeInt16LE(Math.round(6000 * Math.sin(1131 * t) * (.55 + .45 * Math.sin(10.7 * t))), 44 + i * 2); }
   for (const id of ids.slice(0, 3)) {
-    const folder = path.join(root, 'transcripts', id), made = spawnSync(process.env.FFMPEG || 'ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', "aevalsrc='0.2*sin(2*PI*180*t)*(0.55+0.45*sin(2*PI*1.7*t))*(0.6+0.4*sin(2*PI*0.23*t))':d=70:s=16000", '-c:a', 'libopus', '-b:a', '24k', path.join(folder, 'audio.webm')]); if (made.status !== 0) break;
+    const folder = path.join(root, 'transcripts', id); fs.writeFileSync(path.join(folder, 'audio.webm'), wav);
     fs.writeFileSync(path.join(folder, 'waveform.json'), JSON.stringify({ peaks: Buffer.from(Array.from({ length: 1400 }, (_, i) => { const t = i / 20; return Math.round(30 + 190 * Math.abs(Math.sin(t * 5.3)) * (.35 + .65 * Math.abs(Math.sin(t * .71))) * (Math.sin(t * 1.13) > -.72 ? 1 : .06)); })).toString('base64') }));
   }
   return ids;

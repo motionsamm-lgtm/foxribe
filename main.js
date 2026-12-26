@@ -174,7 +174,7 @@ plainHandle('report', async (_, { action, what, steps, part, mode, people } = {}
 });
 
 ipcMain.handle('check-for-updates', () => requestUpdateCheck(true));
-ipcMain.handle('open-update', (_, url) => { if (mac && /^https:\/\/github\.com\/motionsamm-lgtm\/foxribe\/releases\/tag\/mac-v[\w.-]+$/.test(url)) return shell.openExternal(url); });
+ipcMain.handle('open-update', (_, url) => { if (mac && /^https:\/\/github\.com\/motionsamm-lgtm\/foxribe\/releases\/tag\/v\d+\.\d+\.\d+$/.test(url)) return shell.openExternal(url); });
 let quitting = false;       // Mac: closing the window only hides it, Quit really stops the app
 function createWindow() {
   win = new BrowserWindow({

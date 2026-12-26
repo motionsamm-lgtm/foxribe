@@ -60,6 +60,6 @@ function make({ what, steps, part, details, secrets }) {
   return { title, text, url, problem };
 }
 const details = ({ version, system, card, mode, errors }) => [`Foxribe: ${version}`, `System: ${system}`, `Graphics: ${card}`, `Mode: ${mode}`, ...(errors.length ? ['Last errors:', ...errors.map(e => '- ' + e)] : ['Last errors: none'])].join('\n');
-// "ANGLE (NVIDIA, NVIDIA GeForce RTX 4060 (0x00002882) Direct3D11 vs_5_0 ps_5_0, D3D11)" -> "NVIDIA GeForce RTX 4060"
+// "ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 (0x00002484) Direct3D11 vs_5_0 ps_5_0, D3D11)" -> "NVIDIA GeForce RTX 3070"
 const cardName = renderer => (/^ANGLE \([^,]+, (?:ANGLE Metal Renderer: )?(.+?)(?: \(0x|, | Direct3D| OpenGL|\)$)/.exec(String(renderer || ''))?.[1] || String(renderer || '')).replace(/[^\w .()+/-]/g, '').slice(0, 80) || 'not known';
 module.exports = { Recent, PARTS, TITLES, PLACE, LONGEST, safe, tidy, make, details, cardName, ours };

@@ -80,7 +80,7 @@ Claude can read, search, transcribe, export and prepare a trim after you approve
 
 ## How good is it?
 
-Honest numbers from our own tests, on an RTX 4060 with 8 GB:
+Honest numbers from our own tests, on an RTX 3070 with 8 GB:
 
 | Test | Wrong, missing or extra words |
 |---|---|

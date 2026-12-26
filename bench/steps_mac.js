@@ -38,7 +38,7 @@ module.exports = async ({ js, until, shot, wait, restart }) => {
   const list = await call('cut_list', { id, pause: .8 }), plan = /^Cut list (\w+) for/.exec(list)?.[1]; assert.ok(plan, list);
   await call('make_trim', { id, plan, approved: ['recommended'], folder: out }); const trimmed = await finished(); assert.ok(!/: failed/.test(trimmed), trimmed);
   const xml = fs.readdirSync(out).find(f => f.endsWith('.xml')), body = fs.readFileSync(path.join(out, xml), 'utf8'); const url = /<pathurl>([^<]+)<\/pathurl>/.exec(body)[1];
-  const back = decodeURIComponent(url.replaceAll('&amp;', '&').replace(/^file:\/\/(localhost)?/, '')); assert.ok(fs.existsSync(back), url); execSync(`xmllint --noout "${path.join(out, xml)}"`); console.log('ok  trimmed; the Premiere file points to the recording');
+  const back = decodeURIComponent(url.replaceAll('&amp;', '&').replace(/^file:\/\/(localhost)?/, '')); assert.ok(fs.existsSync(back), url); execSync(`xmllint --noout "${path.join(out, xml)}"`); console.log(execSync(`python3 "${path.join(__dirname, 'check_premiere.py')}" "${path.join(out, xml)}" --media`).toString().trim()); console.log('ok  trimmed; the Premiere file points to the recording');
 
   // Stopping must leave nothing running
   await call('transcribe', { paths: [path.join(clips, 'pauses.wav')], quality: 'best', language: 'en' }); await until("jobs.some(j => j.state === 'running')", 30000); await wait(6000); assert.ok(engines(), 'the engine should run now');

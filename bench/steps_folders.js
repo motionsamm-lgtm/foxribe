@@ -21,7 +21,7 @@ module.exports = async ({ js, shot, key, until, win, wait }) => {
 
   // Several: click, Ctrl, Shift, then "Move to"
   await js('for (const f of Library.state.folders) if (f.name !== "Unsorted" && f.open) await api.folders({ action: "show", id: f.id, open: false }); await Library.load()');
-  const first = '#library [data-folder=unsorted] .entry'; await mouse(first, 1, { modifiers: ['control'] }); await mouse(first, 4, { modifiers: ['shift'] }); assert.equal(await js('return $("chosenCount").innerText'), '4 selected'); await shot('folder-chosen');
+  const first = '#library [data-folder=unsorted] .entry'; await mouse(first, 1, { modifiers: [process.platform === 'darwin' ? 'meta' : 'control'] }); await mouse(first, 4, { modifiers: ['shift'] }); assert.equal(await js('return $("chosenCount").innerText'), '4 selected'); await shot('folder-chosen');
   await mouse('#chosenMove'); await shot('folder-move'); await key('h'); await key('Enter'); await until('$("chosenBar").hidden', 3000); assert((await heads()).includes('Harbour film 4')); assert((await heads()).includes('Unsorted 413'));
   await js('$("toast").querySelector("button").click()'); await wait(300); assert((await heads()).includes('Unsorted 417'), 'undo'); await js('$("toast").classList.remove("show")');
 

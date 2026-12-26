@@ -1,0 +1,49 @@
+name: Release a tested version
+
+# By hand only. Takes the files of two finished, successful builds of the same commit and puts exactly those into one release.
+# It is a pre-release first, which no installed app looks at. Making it the latest version is a separate step after checking the downloads.
+on:
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: 'Number of the successful Windows run'
+        required: true
+      mac:
+        description: 'Number of the successful Mac run'
+        required: true
+      version:
+        description: 'For example 0.5.0'
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      WINDOWS: ${{ inputs.windows }}
+      MAC: ${{ inputs.mac }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check, collect and publish as a pre-release
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$WINDOWS" =~ ^[0-9]+$ && "$MAC" =~ ^[0-9]+$ ]]
+          look() { gh run view "$1" --json conclusion,workflowName,headSha -q '.workflowName + " " + .conclusion + " " + .headSha'; }
+          commit="$(gh run view "$WINDOWS" --json headSha -q .headSha)"
+          test "$(look "$WINDOWS")" = "Build Foxribe for Windows success $commit"
+          test "$(look "$MAC")" = "Build Foxribe for Mac success $commit"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$commit" -H 'Accept: application/vnd.github.raw' | jq -r .version)" = "$VERSION"
+          before="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" -q .tag_name)"
+          gh run download "$WINDOWS" -n Foxribe-Windows-x64 -D files; gh run download "$MAC" -n Foxribe-Mac -D files; cd files
+          w="Foxribe-Setup-$VERSION-x64.exe"; m="Foxribe-Mac-$VERSION-arm64.dmg"; sha256sum "$m" > "$m.sha256"
+          test "$(ls | sort | tr '\n' ' ')" = "$(printf '%s\n' "$w" "$w.blockmap" "$w.sha256" "$m" "$m.sha256" latest.yml | sort | tr '\n' ' ')"
+          sha256sum -c "$w.sha256"; grep -q "^version: $VERSION$" latest.yml
+          test "$(openssl dgst -sha512 -binary "$w" | base64 -w0)" = "$(sed -n 's/^sha512: //p' latest.yml)"
+          cd ..; gh api "repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md?ref=$commit" -H 'Accept: application/vnd.github.raw' > log.md
+          awk -v v="## $VERSION" '$0 == v {on = 1; next} /^## / {on = 0} on' log.md > notes.md; test -s notes.md; cat docs/release-notes.md >> notes.md
+          gh release create "v$VERSION" files/* --target "$commit" --prerelease --latest=false --title "Foxribe $VERSION" --notes-file notes.md
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" -q .tag_name)" = "$before"

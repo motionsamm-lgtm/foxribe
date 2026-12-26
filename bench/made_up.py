@@ -3,6 +3,7 @@
   python3 bench/made_up.py clips FOLDER                       (Mac only) makes the recordings
   python3 bench/made_up.py download HOME ENGINE PART...       real downloads, stopped halfway once and continued
   python3 bench/made_up.py run FOLDER NAME ENGINE...          transcribes them all; results in FOLDER/NAME
+  python3 bench/made_up.py long FOLDER MINUTES                (Mac only) one long recording; run it with WHALE_ONLY=long
   python3 bench/made_up.py compare FOLDER NAME NAME           how much two sets of results differ"""
 import difflib, json, os, re, subprocess, sys, time
 from pathlib import Path
@@ -18,6 +19,7 @@ CLIPS = {
     'talk': (('Samantha', 'Daniel'), 'en', 'whale', 'several', ['Good morning. Did you finish the report about the new office?', 500, 'Almost. I still need the numbers for October and November.', 400,
              'I can send them to you before lunch.', 600, 'Perfect. Then we can talk about the budget in the afternoon.', 500, 'Sounds good. Let us meet at three.', 400, 'Three is fine. See you then.']),
 }
+LONG = {'long': ('Samantha', 'en', 'whale', 'one', None)}
 words = lambda text: re.findall(r"[^\W_]+(?:'[^\W_]+)?", text.lower())
 
 
@@ -40,6 +42,21 @@ def clips(folder):
         print(name, round(len(sound) / 32000, 1), 's')
 
 
+def long(folder, minutes):
+    import random, wave
+    folder.mkdir(parents=True, exist_ok=True); pick, said, sound = random.Random(5), [], b''
+    who = ['The teacher', 'My neighbour', 'A young engineer', 'The baker', 'Our captain', 'The painter', 'A quiet farmer', 'The doctor']; did = ['repaired', 'described', 'carried', 'painted', 'forgot', 'measured', 'found', 'borrowed']
+    what = ['an old wooden boat', 'the red bicycle', 'a letter from the museum', 'seven empty boxes', 'the garden gate', 'a map of the island', 'the broken clock', 'two heavy suitcases']
+    when = ['before breakfast', 'during the storm', 'on a cold morning in March', 'after the long meeting', 'while the children were asleep', 'near the railway station', 'at the end of the summer', 'without telling anyone']
+    while len(sound) < minutes * 60 * 32000:
+        text = ' '.join(f'{pick.choice(who)} {pick.choice(did)} {pick.choice(what)} {pick.choice(when)}.' for _ in range(12)); part = folder / 'part.wav'
+        subprocess.run(['say', '-v', 'Samantha', '-o', str(part), '--file-format=WAVE', '--data-format=LEI16@16000', text], check=True)
+        data = part.read_bytes(); part.unlink(); sound += data[data.index(b'data') + 8:] + bytes(32000 * pick.choice([1, 2, 5])); said.append(text)
+    with wave.open(str(folder / 'long.wav'), 'wb') as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(sound)
+    (folder / 'long.said.txt').write_text(' '.join(said), encoding='utf-8'); print('long', round(len(sound) / 32000 / 60, 1), 'minutes')
+
+
 def download(home, engine, parts):
     env = {**os.environ, 'WHALE_HOME': str(home), 'HF_HOME': str(home / 'none')}
     status = lambda: json.loads(subprocess.run([*engine, '--setup-status'], env=env, capture_output=True, text=True, encoding='utf-8', check=True).stdout.splitlines()[-1])
@@ -50,7 +67,11 @@ def download(home, engine, parts):
             break
     child.kill(); child.wait(); held = status()['parts'][parts[0]]['held']
     assert held > 1e8, held
-    print('Stopped after', round(held / 1e6), 'MB', flush=True); began, first = time.time(), None
+    print('Stopped after', round(held / 1e6), 'MB', flush=True)
+    half = max(home.rglob('*.part'), key=lambda p: p.stat().st_blocks)            # damage: a finished block is overwritten; the check must notice it
+    with open(half, 'r+b') as f:
+        f.seek(5_000_000); f.write(bytes(200_000))
+    print('Damaged', half.name, flush=True); began, first = time.time(), None
     child = start()
     for line in child.stdout:
         first = json.loads(line).get('done', 0) if first is None else first
@@ -61,7 +82,7 @@ def download(home, engine, parts):
 
 def run(folder, name, engine):
     out = folder / name; out.mkdir(exist_ok=True); failed = []
-    for clip, (_, language, mode, people, _) in CLIPS.items():
+    for clip, (_, language, mode, people, _) in (LONG if os.environ.get('WHALE_ONLY') == 'long' else CLIPS).items():
         began = time.time()
         extra = ['--speakers', '--speaker-count', '2', '--speaker-cache', str(out / 'speaker-models')] if people == 'several' else []
         p = subprocess.run([*engine, '--file', str(folder / f'{clip}.wav'), '--outdir', str(out), '--mode', mode, '--people', people, '--language', 'auto', *extra], capture_output=True, text=True, encoding='utf-8')
@@ -73,6 +94,11 @@ def run(folder, name, engine):
         (out / f'{clip}.json').write_text(json.dumps(r, ensure_ascii=False), encoding='utf-8')
         said, heard = words((folder / f'{clip}.said.txt').read_text(encoding='utf-8')), words(r['text'])
         print(clip, r['device'], r['engines'], r['language'], f'{r["duration"]:.0f} s of sound in {time.time() - began:.0f} s,', f'{difflib.SequenceMatcher(None, said, heard, False).ratio():.1%} as said', r['warning'] or '', flush=True)
+        if clip == 'long':
+            at = [w['start'] if 'start' in w else w['s'] for l in r['chunks'] for w in l.get('words', [])]; right = difflib.SequenceMatcher(None, said, heard, False).ratio()
+            print('    words', len(at), 'last at', round(at[-1]), 's of', round(r['duration']), flush=True)
+            if at != sorted(at) or r['duration'] - at[-1] > 15 or right < .95: failed.append(clip)
+            continue
         print('   ', r['text'].replace('\n', ' / '), flush=True)
     if failed:
         raise SystemExit('Failed: ' + ', '.join(failed))
@@ -95,6 +121,7 @@ def compare(folder, a, b):
 if __name__ == '__main__':
     sys.stdout.reconfigure(encoding='utf-8'); what, where, rest = sys.argv[1], Path(sys.argv[2]).resolve(), sys.argv[3:]
     if what == 'clips': clips(where)
+    elif what == 'long': long(where, float(rest[0]))
     elif what == 'download': download(where, [rest[0]], rest[1:])
     elif what == 'run': run(where, rest[0], rest[1:])
     else: compare(where, *rest)

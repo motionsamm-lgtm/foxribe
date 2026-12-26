@@ -1,22 +1,64 @@
 name: Build Foxribe for Mac
 
-# Macs with an Apple chip only. A push to mac-beta builds the app and tests it. Nothing is published here:
-# a tested disk image goes by hand into a pre-release with a tag like mac-v0.4.0-beta.1, never into the latest release.
-# Windows has its own workflow and its own tags (v0.3.1); nothing here touches them.
+# Macs with an Apple chip only. Builds the app once and tests that same disk image on every macOS that GitHub has.
+# Nothing is published here; "Release a tested version" does that with the files of a finished run.
 on:
   workflow_dispatch:
+    inputs:
+      long:
+        description: 'Also the 30-minute recording (takes hours)'
+        type: boolean
+        default: false
   push:
-    branches: [mac-beta]
+    branches: [mac-beta, 'release-*', 'fix/**']
 
 permissions:
   contents: read
 
+env:
+  APP: /Applications/Foxribe.app
+  ENGINE: /Applications/Foxribe.app/Contents/Resources/engine/whale-engine
+
 jobs:
-  engine:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build the engine
+        run: |
+          python -m pip install -q --upgrade pip
+          python -m pip install -q -r engine/requirements-mac.txt -c engine/constraints.txt pyinstaller==6.22.3
+          python scripts/build_engine_mac.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build the app
+        run: |
+          npm ci --no-audit --no-fund
+          npm run dist:mac
+          ls -la release; test ! -e release/latest-mac.yml
+          APP=release/mac-arm64/Foxribe.app
+          codesign --verify --deep --strict --verbose=1 "$APP"
+          codesign -dv "$APP" 2>&1 | grep -i 'signature\|identifier'
+          lipo -archs "$APP/Contents/MacOS/Foxribe" | grep -x arm64
+          /usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' -c 'Print CFBundleShortVersionString' -c 'Print CFBundleIconFile' "$APP/Contents/Info.plist"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Foxribe-Mac
+          path: release/*.dmg
+          compression-level: 0
+          retention-days: 7
+
+  test:
+    needs: build
     strategy:
       fail-fast: false
       matrix:
-        system: [macos-15, macos-26, macos-latest]
+        system: [macos-14, macos-15, macos-26, macos-latest]
     runs-on: ${{ matrix.system }}
     timeout-minutes: 120
     steps:
@@ -28,51 +70,37 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Build the engine
-        run: |
-          python -m pip install -q --upgrade pip
-          python -m pip install -q -r engine/requirements-mac.txt -c engine/constraints.txt pyinstaller==6.22.3
-          python scripts/build_engine_mac.py
-      - name: Shared tests
-        run: |
-          python bench/test_packs.py
-          python bench/test_text.py engine/dist/whale-engine/whale-engine
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Build the app
-        env:
-          VERSION: 0.4.0-beta.1
-        run: |
-          npm ci --no-audit --no-fund
-          npm run dist:mac -- -c.extraMetadata.version="$VERSION"
-          ls -la release; test ! -e release/latest-mac.yml
-          APP=release/mac-arm64/Foxribe.app
-          codesign --verify --deep --strict --verbose=1 "$APP"
-          codesign -dv "$APP" 2>&1 | grep -i 'signature\|identifier'
-          lipo -archs "$APP/Contents/MacOS/Foxribe" | grep -x arm64
-          /usr/libexec/PlistBuddy -c 'Print LSMinimumSystemVersion' -c 'Print CFBundleShortVersionString' -c 'Print CFBundleIconFile' "$APP/Contents/Info.plist"
-      - name: Keep the app
-        uses: actions/upload-artifact@v4
+      - uses: actions/download-artifact@v4
         with:
-          name: Foxribe-Mac-${{ matrix.system }}
-          path: release/*.dmg
-          compression-level: 0
-          retention-days: 3
+          name: Foxribe-Mac
+          path: disk
       - name: Install from the disk image, as a user would
         run: |
-          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/disk" release/*.dmg
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/disk" disk/*.dmg
           ls -la "$RUNNER_TEMP/disk"
-          ditto "$RUNNER_TEMP/disk/Foxribe.app" /Applications/Foxribe.app
+          ditto "$RUNNER_TEMP/disk/Foxribe.app" "$APP"
           hdiutil detach "$RUNNER_TEMP/disk"
-          codesign --verify --deep --strict /Applications/Foxribe.app
-          spctl --assess --type execute /Applications/Foxribe.app || echo "As expected: not known to Apple, so the first start needs Open Anyway"
-      - name: App tests without a model
+          codesign --verify --deep --strict "$APP"
+      - name: First start after a download, blocked by macOS
+        run: bash bench/mac_first_start.sh "$APP"
+      - name: Tests without a model
         run: |
+          npm ci --no-audit --no-fund
           npm install -g --no-audit --no-fund @anthropic-ai/claude-code
           export WHALE_TEST_CLAUDE="$(command -v claude)"
-          for t in mac connect claude model cuts storage; do echo "== $t"; node bench/test_$t.js 2>&1 | tail -4; test "${PIPESTATUS[0]}" = 0; done
+          for t in mac connect claude model cuts storage folders report ui; do echo "== $t"; node bench/test_$t.js 2>&1 | tail -4; test "${PIPESTATUS[0]}" = 0; done
+          node bench/check_themes.js | tail -2
+          python bench/test_packs.py
+          python bench/test_text.py "$ENGINE"
+      - name: Folders with 500 transcripts, dropdowns and bug reports
+        if: ${{ !cancelled() }}
+        run: |
+          for s in "folders 500" "select 24" "report 24"; do set -- $s; echo "== $1"; sh bench/run_ui.sh bench/steps_$1.js $2 2>&1 | tee "$RUNNER_TEMP/$1.log" | tail -25; grep -q 'STEPS OK' "$RUNNER_TEMP/$1.log"; done
       - name: Menu bar, shortcuts, closing and quitting
+        if: ${{ !cancelled() }}
         env:
           WHALE_HIDDEN: '0'
           WHALE_STEPS: bench/steps_mac_menu.js
@@ -80,16 +108,53 @@ jobs:
           export WHALE_USERDATA="$RUNNER_TEMP/menu"
           npx electron bench/app_test.js 2>&1 | tee "$RUNNER_TEMP/menu.log" | tail -20
           grep -q 'STEPS OK' "$RUNNER_TEMP/menu.log"
+      - name: Playback, ten starts in a row
+        if: ${{ !cancelled() }}
+        env:
+          WHALE_HIDDEN: '0'
+        run: |
+          node bench/make_library.js "$RUNNER_TEMP/play/data" 12 > /dev/null
+          node bench/installed_test.js "$APP/Contents/MacOS/Foxribe" "$RUNNER_TEMP/play" bench/steps_mac_play.js
+      - name: A full disk
+        if: ${{ !cancelled() }}
+        env:
+          WHALE_HIDDEN: '0'
+        run: |
+          hdiutil create -size 220m -fs APFS -volname Small "$RUNNER_TEMP/small.dmg"
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/small" "$RUNNER_TEMP/small.dmg"
+          node bench/make_library.js "$RUNNER_TEMP/small/data" 12 > /dev/null
+          WHALE_SMALL="$RUNNER_TEMP/small" node bench/installed_test.js "$APP/Contents/MacOS/Foxribe" "$RUNNER_TEMP/small" bench/steps_mac_full.js
+          WHALE_HOME="$RUNNER_TEMP/small/home" HF_HOME="$RUNNER_TEMP/none" "$ENGINE" --setup large-v3 2>&1 | tee "$RUNNER_TEMP/full.log" | tail -2 || true
+          grep -q 'Not enough space' "$RUNNER_TEMP/full.log"
+          hdiutil detach -force "$RUNNER_TEMP/small"
       - name: First start with the normal Mac folders
+        if: ${{ !cancelled() }}
         env:
           WHALE_REAL_FOLDERS: '1'
           WHALE_HIDDEN: '0'
-        run: node bench/installed_test.js /Applications/Foxribe.app/Contents/MacOS/Foxribe "$RUNNER_TEMP/first" bench/steps_mac_folders.js
+        run: node bench/installed_test.js "$APP/Contents/MacOS/Foxribe" "$RUNNER_TEMP/first" bench/steps_mac_folders.js
+      - name: From the beta to this version, with the same data
+        if: ${{ !cancelled() }}
+        env:
+          WHALE_REAL_FOLDERS: '1'
+          WHALE_HIDDEN: '0'
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          data="$HOME/Library/Application Support/Foxribe"; rm -rf "$data" "$data Backups"
+          node bench/make_library.js "$data" 30 > /dev/null
+          gh release download mac-v0.4.0-beta.1 -p '*.dmg' -D "$RUNNER_TEMP/beta"
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/disk" "$RUNNER_TEMP"/beta/*.dmg
+          mv "$APP" "$RUNNER_TEMP/new.app"; ditto "$RUNNER_TEMP/disk/Foxribe.app" "$APP"; hdiutil detach "$RUNNER_TEMP/disk"
+          STEP=before node bench/installed_test.js "$APP/Contents/MacOS/Foxribe" "$RUNNER_TEMP/update" bench/steps_mac_update.js
+          rm -rf "$APP"; ditto "$RUNNER_TEMP/new.app" "$APP"
+          STEP=after node bench/installed_test.js "$APP/Contents/MacOS/Foxribe" "$RUNNER_TEMP/update" bench/steps_mac_update.js
+          ls "$data Backups" | head -3
       - name: Make the recordings
         if: ${{ !cancelled() }}
         run: python bench/made_up.py clips "$RUNNER_TEMP/made-up"
-      - name: Download the models, stop halfway, continue
-        run: python bench/made_up.py download "$RUNNER_TEMP/home" engine/dist/whale-engine/whale-engine large-v3-turbo large-v3 second
+      - name: Download the models, stop halfway, damage the file, continue
+        if: ${{ !cancelled() }}
+        run: python bench/made_up.py download "$RUNNER_TEMP/home" "$ENGINE" large-v3-turbo large-v3 second
       - name: The app, from Claude's request to the trim
         if: ${{ !cancelled() }}
         env:
@@ -97,17 +162,17 @@ jobs:
           WHALE_MEMORY: '16e9'
         run: |
           export WHALE_HOME="$RUNNER_TEMP/home" WHALE_CLIPS="$RUNNER_TEMP/made-up" WHALE_CLAUDE_HOME="$RUNNER_TEMP/claude-home" WHALE_LOG_FOLDER="$RUNNER_TEMP/app/data"
-          node bench/installed_test.js /Applications/Foxribe.app/Contents/MacOS/Foxribe "$RUNNER_TEMP/app" bench/steps_mac.js
+          node bench/installed_test.js "$APP/Contents/MacOS/Foxribe" "$RUNNER_TEMP/app" bench/steps_mac.js
       - name: Transcribe with both models
         if: ${{ !cancelled() }}
         env:
           WHALE_MEMORY: '16e9'          # this Mac has less; the models take turns, so it can still show the full check
-        run: WHALE_HOME="$RUNNER_TEMP/home" python bench/made_up.py run "$RUNNER_TEMP/made-up" mac engine/dist/whale-engine/whale-engine
+        run: WHALE_HOME="$RUNNER_TEMP/home" python bench/made_up.py run "$RUNNER_TEMP/made-up" mac "$ENGINE"
       - name: Transcribe as an 8 GB Mac
         if: ${{ !cancelled() }}
         env:
           WHALE_MEMORY: '8.5e9'
-        run: WHALE_HOME="$RUNNER_TEMP/home" python bench/made_up.py run "$RUNNER_TEMP/made-up" mac8 engine/dist/whale-engine/whale-engine
+        run: WHALE_HOME="$RUNNER_TEMP/home" python bench/made_up.py run "$RUNNER_TEMP/made-up" mac8 "$ENGINE"
       - name: Keep the results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
@@ -118,3 +183,32 @@ jobs:
             !${{ runner.temp }}/made-up/*/speaker-models
             logs/shots
           retention-days: 3
+
+  long:
+    needs: build
+    if: ${{ inputs.long || startsWith(github.ref, 'refs/heads/release-') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        memory: ['8.5e9', '16e9']
+    runs-on: macos-15
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          name: Foxribe-Mac
+          path: disk
+      - name: Install, download the models, make a 30-minute recording
+        run: |
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/disk" disk/*.dmg; ditto "$RUNNER_TEMP/disk/Foxribe.app" "$APP"; hdiutil detach "$RUNNER_TEMP/disk"
+          python bench/made_up.py long "$RUNNER_TEMP/made-up" 30
+          WHALE_HOME="$RUNNER_TEMP/home" HF_HOME="$RUNNER_TEMP/none" "$ENGINE" --setup large-v3 $(test ${{ matrix.memory }} = 16e9 && echo second) | tail -1
+      - name: Transcribe 30 minutes
+        env:
+          WHALE_ONLY: long
+          WHALE_MEMORY: ${{ matrix.memory }}
+        run: WHALE_HOME="$RUNNER_TEMP/home" python bench/made_up.py run "$RUNNER_TEMP/made-up" long "$ENGINE"
