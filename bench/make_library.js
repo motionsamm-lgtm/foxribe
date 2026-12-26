@@ -13,6 +13,12 @@ function make(root, many = 24, now = Date.now()) {
     fs.writeFileSync(path.join(folder, 'result.json'), JSON.stringify({ ...common, text: chunks.map(c => c.text).join(' '), chunks, source: 'C:\\Recordings\\' + name, names: '' }));
     fs.writeFileSync(path.join(folder, 'summary.json'), JSON.stringify({ ...common, name, ...(claude ? { by: 'claude' } : {}) }));
   }
+  // The three newest can be played: a hum that rises and falls (needs ffmpeg), and its waveform.
+  const { spawnSync } = require('child_process');
+  for (const id of ids.slice(0, 3)) {
+    const folder = path.join(root, 'transcripts', id), made = spawnSync(process.env.FFMPEG || 'ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', "aevalsrc='0.2*sin(2*PI*180*t)*(0.55+0.45*sin(2*PI*1.7*t))*(0.6+0.4*sin(2*PI*0.23*t))':d=70:s=16000", '-c:a', 'libopus', '-b:a', '24k', path.join(folder, 'audio.webm')]); if (made.status !== 0) break;
+    fs.writeFileSync(path.join(folder, 'waveform.json'), JSON.stringify({ peaks: Buffer.from(Array.from({ length: 1400 }, (_, i) => { const t = i / 20; return Math.round(30 + 190 * Math.abs(Math.sin(t * 5.3)) * (.35 + .65 * Math.abs(Math.sin(t * .71))) * (Math.sin(t * 1.13) > -.72 ? 1 : .06)); })).toString('base64') }));
+  }
   return ids;
 }
 module.exports = { make };

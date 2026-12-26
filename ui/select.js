@@ -57,7 +57,7 @@
       const query = this.box ? flat(this.box.value.trim()) : '', rows = this.list.firstChild; rows.textContent = ''; this.foot.textContent = '';
       const choices = this.#options.filter(o => !o.action); let found = choices;
       if (query) {          // names that start with it come first; a language that is listed twice shows once
-        const rank = o => { const all = [o.label, o.note, o.find].filter(Boolean).map(flat); return all.some(t => t.startsWith(query)) || o.value === query ? 0 : all.some(t => t.split(/[\s(-]+/).some(w => w.startsWith(query))) ? 1 : all.some(t => t.includes(query)) ? 2 : 3; };
+        const rank = o => { const all = [o.label, o.note, o.find].filter(Boolean).map(flat); return o.value === query ? -1 : all.some(t => t.startsWith(query)) ? 0 : all.some(t => t.split(/[\s(-]+/).some(w => w.startsWith(query))) ? 1 : all.some(t => t.includes(query)) ? 2 : 3; };
         const seen = new Set(); found = choices.filter(o => !seen.has(o.value) && seen.add(o.value)).map(o => [rank(o), o]).filter(([r]) => r < 3).sort((a, b) => a[0] - b[0]).map(([, o]) => o);
       }
       this.#shown = [...found, ...this.#options.filter(o => o.action)]; let group = null, into = rows; const now = this.#shown.find(o => !o.action && o.value === this.#value);
@@ -91,7 +91,7 @@
 
     open() {
       if (this.isOpen || this.button.disabled) return;
-      open?.close(false); open = this; if (this.box) this.box.value = '';
+      open?.close(false); open = this; this.#typed = ''; if (this.box) this.box.value = '';
       this.dispatchEvent(new Event('opening')); this.#draw(); delete this.panel.dataset.side;
       this.panel.style.visibility = 'hidden'; this.panel.showPopover(); delete this.panel.dataset.side; this.#side(); this.panel.style.visibility = '';
       this.button.setAttribute('aria-expanded', 'true'); this.toggleAttribute('open', true);
@@ -133,7 +133,7 @@
       if (e.key === 'ArrowUp') { if (e.altKey) { take(); return this.close(); } return to(this.#active - 1); }
       if (e.key === 'PageDown') return to(this.#active + page);
       if (e.key === 'PageUp') return to(this.#active - page);
-      if (e.key === 'Home' && !typing) return to(0);
+      if (e.key === 'Home' && !typing) { this.#typed = ''; return to(0); }
       if (e.key === 'End' && !typing) return to(last);
       if (e.key === 'Enter' || (e.key === ' ' && !typing && !this.#typed)) { take(); return this.#choose(this.#shown[this.#active]); }
       if (e.key === 'Escape') { take(); return this.close(); }
