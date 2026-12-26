@@ -85,8 +85,10 @@ jobs:
           hdiutil detach "$RUNNER_TEMP/disk"
           codesign --verify --deep --strict "$APP"
       - name: First start after a download, blocked by macOS
+        timeout-minutes: 5
         run: bash bench/mac_first_start.sh "$APP"
       - name: Tests without a model
+        if: ${{ !cancelled() }}
         run: |
           npm ci --no-audit --no-fund
           npm install -g --no-audit --no-fund @anthropic-ai/claude-code
@@ -100,7 +102,7 @@ jobs:
         run: |
           for s in "folders 500" "select 24" "report 24"; do set -- $s; echo "== $1"; sh bench/run_ui.sh bench/steps_$1.js $2 2>&1 | tee "$RUNNER_TEMP/$1.log" | tail -25; grep -q 'STEPS OK' "$RUNNER_TEMP/$1.log"; done
           # Once more with animations switched off, as some people have it
-          WHALE_STILL=1 sh bench/run_ui.sh bench/steps_select.js 24 > logs/still.log 2>&1 || true; tail -n 5 logs/still.log; grep -q 'STEPS OK' logs/still.log
+          mkdir -p logs; WHALE_STILL=1 sh bench/run_ui.sh bench/steps_select.js 24 > logs/still.log 2>&1 || true; tail -n 5 logs/still.log; grep -q 'STEPS OK' logs/still.log
           sh bench/run_bugs.sh
       - name: Menu bar, shortcuts, closing and quitting
         if: ${{ !cancelled() }}

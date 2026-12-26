@@ -79,13 +79,14 @@
 
     // Under the field, or above it when there is more room there. It lies on top of everything, so no box can cut it off.
     #place() {
-      const field = this.button.getBoundingClientRect(), panel = this.panel, below = innerHeight - field.bottom - GAP - EDGE, above = field.top - GAP - EDGE;
+      const field = this.button.getBoundingClientRect(), panel = this.panel, at = this.list.scrollTop, below = innerHeight - field.bottom - GAP - EDGE, above = field.top - GAP - EDGE;
       panel.style.maxHeight = ''; panel.style.minWidth = field.width + 'px'; panel.style.width = field.width >= 280 ? field.width + 'px' : '';
       const wanted = Math.min(TALL, panel.scrollHeight + 2, this.list.scrollHeight + (panel.offsetHeight - this.list.offsetHeight));
       const up = this.isOpen && panel.dataset.side ? panel.dataset.side === 'up' : below < wanted && above > below;
       panel.dataset.side = up ? 'up' : 'down'; panel.style.maxHeight = Math.max(120, Math.min(TALL, up ? above : below)) + 'px';
       panel.style.left = Math.max(EDGE, Math.min(field.left, innerWidth - panel.offsetWidth - EDGE)) + 'px';
       panel.style.top = up ? 'auto' : field.bottom + GAP + 'px'; panel.style.bottom = up ? innerHeight - field.top + GAP + 'px' : 'auto';
+      this.list.scrollTop = at;          // measuring lets the list grow for a moment, which would send it back to the top
     }
     #follow = e => { if (e.type === 'resize') this.close(false); else if (!this.contains(e.target)) this.#place(); };
     #outside = e => { if (!this.contains(e.target)) this.close(false); };
