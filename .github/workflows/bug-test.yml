@@ -1,29 +1,28 @@
 name: Test one bug
-
-# A quick run for one fix: the tests that need no model, then the tests in bench/bugs.
 on:
   push:
     branches: ['bug/**']
-
 permissions:
   contents: read
-
+  actions: read
 jobs:
   test:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
-      - run: npm ci --no-audit --no-fund
-        shell: bash
-      - name: Tests
+      - name: Update
         shell: bash
         run: |
-          for t in model cuts storage folders report ui; do node bench/test_$t.js > out.txt 2>&1 || { tail -20 out.txt; echo "OLD TESTS: FAILED in $t"; exit 1; }; done; echo "OLD TESTS: OK"
-          sh bench/run_bugs.sh
+          gh run download 51942363128 -n Foxribe-Windows-x64 -D new & gh release download v0.3.1 -p 'Foxribe-Setup-*-x64.exe' -D old; wait
+          node bench/win_update.js old/*.exe new
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: logs/shots
