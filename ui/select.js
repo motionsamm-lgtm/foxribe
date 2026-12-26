@@ -36,7 +36,8 @@
       button.addEventListener('click', () => this.panel.matches(':popover-open') ? this.close() : this.open());
       this.addEventListener('keydown', e => this.#key(e));
       panel.addEventListener('mousedown', e => { if (e.target !== this.box) e.preventDefault(); });        // the focus stays where the keys are read
-      panel.addEventListener('mousemove', e => { const row = e.target.closest('.fox-option'); if (row) this.#go(Number(row.dataset.at), false); });
+      // Only a pointer that really moved: the browser also reports a "move" when the list changes under a pointer that rests.
+      panel.addEventListener('mousemove', e => { const at = e.clientX + ',' + e.clientY, moved = this.pointer && this.pointer !== at; this.pointer = at; const row = e.target.closest('.fox-option'); if (row && moved) this.#go(Number(row.dataset.at), false); });
       panel.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); const row = e.target.closest('.fox-option'); if (row) this.#choose(this.#shown[row.dataset.at]); });
       this.addEventListener('focusout', e => { if (this.isOpen && !this.contains(e.relatedTarget)) this.close(false); });
       if (given.length) this.options = given; else this.#label();
